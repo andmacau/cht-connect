@@ -615,6 +615,7 @@ async function pageAdmin(main) {
       ${tg('learner_home_posts', 'Learners can post to the Home feed', 'Off means learners can only post inside groups.')}
       ${tg('learner_dm', 'Learners can message other learners', 'Learners can always message staff. Leave off if you have learners under 18.')}
       ${tg('learner_create_groups', 'Learners can create groups', 'Off means only staff can create groups.')}
+      <div class="toggle-row"><div><b>Default look for everyone</b><span>People can still pick their own under Appearance.</span></div><button class="btn btn-outline btn-sm" data-a="appearance">${icon('settings')} ${(THEMES.find(x => x.k === (S.settings.theme || 'teal')) || THEMES[0]).n}</button></div>
       <div class="field" style="margin-top:18px"><label>Community guidelines</label><textarea class="textarea" id="guide" rows="5">${esc(S.settings.community_guidelines || '')}</textarea></div>
       <button class="btn btn-primary" data-a="saveGuide">Save guidelines</button></div>`
     $$('[data-set]').forEach(i => i.onchange = async () => { await safe(() => api.setSetting(i.dataset.set, i.checked), 'Setting saved'); S.settings[i.dataset.set] = i.checked })
@@ -901,15 +902,17 @@ const A = {
   editProfile: () => openProfileEditor(),
   async hideOnboard() { await safe(() => api.updateProfile({ onboarded_at: new Date().toISOString() })); S.me.onboarded_at = new Date().toISOString(); $('#onb') && ($('#onb').innerHTML = '') },
   tour: () => openTour(),
+  appearance: () => openAppearance(),
   obShow(el) { $$('.ob-step.done').forEach(x => x.classList.toggle('hidden')); el.lastChild.textContent = el.lastChild.textContent.endsWith('show') ? el.lastChild.textContent.replace('show', 'hide') : el.lastChild.textContent.replace('hide', 'show') },
   meMenu(el) {
     const m = menuAt(el, `<a class="me" href="#/u/${S.me.id}">${avatar(S.me, 48)}<span><b>${esc(S.me.full_name)}</b><span class="small muted">See your profile</span></span></a><div class="sep"></div>
       <button data-m="edit">${icon('edit')}Edit profile</button><a href="#/saved">${icon('bookmark')}Saved</a>${isAdmin() ? `<a href="#/admin">${icon('shield')}Admin centre</a>` : ''}
-      <button data-m="guide">${icon('book')}Community guidelines</button><button data-m="tour">${icon('info')}Take the tour</button><a href="#/guides">${icon('book')}Help and guides</a><div class="sep"></div><button data-m="out">${icon('logout')}Sign out</button>`)
+      <button data-m="guide">${icon('book')}Community guidelines</button><button data-m="theme">${icon('settings')}Appearance</button><button data-m="tour">${icon('info')}Take the tour</button><a href="#/guides">${icon('book')}Help and guides</a><div class="sep"></div><button data-m="out">${icon('logout')}Sign out</button>`)
     m.onclick = async (e) => { const b = e.target.closest('[data-m],a'); if (!b) return; closeFloating()
       if (b.dataset.m === 'edit') openProfileEditor()
       if (b.dataset.m === 'guide') A.guidelines(null, { preventDefault() {} })
       if (b.dataset.m === 'tour') openTour()
+      if (b.dataset.m === 'theme') openAppearance()
       if (b.dataset.m === 'out') { await api.signOut(); S.me = null; location.hash = '#/'; renderAuth() } }
   },
   async notifPanel(el) {
@@ -1185,6 +1188,32 @@ async function pageGuides(main) {
     ${g.steps.map((s, i) => `<div class="card guide-step"><span class="num">${i + 1}</span><span class="ge">${icon(s[0])}</span><div><h3>${s[1]}</h3><p>${s[2]}</p></div></div>`).join('')}</div>`
 }
 
+// ------------------------------------------------------------------ themes
+const THEMES = [
+  { k: 'teal', n: 'CHT Teal', d: 'The house look. Deep teal, clean white cards.', c: ['#072b31', '#f4f6f7', '#ffffff', '#5efcdb'] },
+  { k: 'hospitality', n: 'Hospitality', d: 'Warm linen, forest green, saffron and serif headings.', c: ['#23382f', '#f6f1ea', '#fffdf9', '#e3a13b'] },
+  { k: 'fresh', n: 'Fresh', d: 'Bright and modern with a gradient header and coral highlights.', c: ['#0f6a74', '#eef3f6', '#ffffff', '#ff7a59'] },
+  { k: 'viva', n: 'Microsoft 365', d: 'Feels like Viva Engage and Teams. Indigo, crisp and familiar.', c: ['#5b5fc7', '#f5f5f5', '#ffffff', '#7f85f5'] },
+  { k: 'midnight', n: 'Midnight', d: 'Dark mode. Easy on the eyes at night.', c: ['#0c1316', '#131d21', '#22323a', '#2fae9b'] },
+]
+function applyTheme(t) {
+  if (!t || t === 'teal') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t
+  const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = (THEMES.find(x => x.k === t) || THEMES[0]).c[0]
+}
+const myTheme = () => { try { return localStorage.getItem('cht-connect-theme') } catch { return null } }
+function openAppearance() {
+  const cur = document.documentElement.dataset.theme || 'teal'
+  const o = modal(`<div class="hd"><span style="width:38px"></span><h2>Appearance</h2><button class="icon-btn" data-close>${icon('x')}</button></div>
+    <div class="bd"><div class="theme-grid">${THEMES.map(t => `<button class="theme-card ${t.k === cur ? 'on' : ''}" data-t="${t.k}">
+      <span class="tp" style="background:${t.c[1]}"><span class="tp-top" style="background:${t.k === 'fresh' ? 'linear-gradient(90deg,#072b31,#1b8a8f)' : t.k === 'viva' ? '#ebebeb' : t.k === 'midnight' ? '#0f181b' : '#fff'}"></span><span class="tp-side"><i style="background:${t.c[3]}"></i><i></i><i></i></span><span class="tp-card" style="background:${t.c[2]}"><b style="background:${t.c[0]}"></b><i></i><i></i></span><span class="tp-card sm" style="background:${t.c[0]}"></span></span>
+      <span class="tn"><b>${t.n}</b><span>${t.d}</span></span>${t.k === cur ? `<span class="tick">${icon('check')}</span>` : ''}</button>`).join('')}</div>
+      <p class="small muted" style="margin:14px 0 0">Your choice is saved on this device. ${isAdmin() ? `Admins can also set the default look for everyone.` : ''} Current default: <b>${(THEMES.find(x => x.k === (S.settings.theme || 'teal')) || THEMES[0]).n}</b>.</p></div>
+    <div class="ft">${isAdmin() ? `<button class="btn btn-outline" id="thDefault" style="margin-right:auto">${icon('users')} Make this the default for everyone</button>` : ''}<button class="btn btn-primary" data-close>Done</button></div>`)
+  $$('[data-close]', o).forEach(b => b.onclick = closeModal)
+  $$('.theme-card', o).forEach(b => b.onclick = () => { applyTheme(b.dataset.t); try { localStorage.setItem('cht-connect-theme', b.dataset.t) } catch { } $$('.theme-card', o).forEach(x => { x.classList.toggle('on', x === b); x.querySelector('.tick')?.remove() }); b.insertAdjacentHTML('beforeend', `<span class="tick">${icon('check')}</span>`) })
+  $('#thDefault', o) && ($('#thDefault', o).onclick = async () => { const t = document.documentElement.dataset.theme || 'teal'; await safe(() => api.setSetting('theme', t), 'Default look set for everyone'); S.settings.theme = t })
+}
+
 // ------------------------------------------------------------------ boot
 async function loadGroups() { S.groups = await api.groups().catch(() => []) }
 async function refreshCounts() {
@@ -1205,6 +1234,7 @@ async function boot() {
   if (!S.me) return route()
   if (S.me.status !== 'active') return route()
   ;[S.settings] = await Promise.all([api.settings().catch(() => ({})), loadGroups(), loadEmoji()])
+  if (!new URLSearchParams(location.search).get('theme')) applyTheme(myTheme() || S.settings.theme || 'teal')
   await refreshCounts()
   api.live({
     onNotification: (n) => { refreshCounts(); if (n.type === 'shoutout') toast('You got a shout-out! 🎉') },

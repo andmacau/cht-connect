@@ -1,0 +1,95 @@
+/* CHT Connect themes. data-theme on <html>. Default (no attribute) is CHT Teal. */
+.page-h h1,.hero .bar h1,.guide-hero h1,.tour-b h2,.panel .hd h3,.chat-list .hd h2,.onboard h3{font-family:var(--head)}
+
+/* ---------- 1. Hospitality: warm linen, forest green, saffron, serif headings ---------- */
+[data-theme="hospitality"]{
+  --teal:#23382f; --teal-2:#2c463b; --teal-3:#3d6152;
+  --mint:#e3a13b; --mint-soft:#f6ecdb; --mint-line:#ecd2a6;
+  --bg:#f6f1ea; --surface:#fffdf9; --line:#e9e0d3; --line-2:#f2ece3;
+  --ink:#2a2622; --ink-2:#4c463f; --muted:#857c71; --faint:#ada396;
+  --head:'Playfair Display',Georgia,serif;
+}
+[data-theme="hospitality"] .page-h h1,[data-theme="hospitality"] .hero .bar h1,[data-theme="hospitality"] .guide-hero h1,[data-theme="hospitality"] .tour-b h2{font-style:normal;font-weight:500}
+[data-theme="hospitality"] .onboard{background:linear-gradient(180deg,#fffdf9,#fbf6ee)}
+[data-theme="hospitality"] .nav a.active{background:#efe4d1}
+[data-theme="hospitality"] .ann-band .bar,[data-theme="hospitality"] .shout .lab .bar{background:#e3a13b}
+
+/* ---------- 2. Midnight: dark mode, soft teal accents ---------- */
+[data-theme="midnight"]{
+  --teal:#2fae9b; --teal-2:#1f8a7b; --teal-3:#5fd3c0;
+  --mint:#5fd3c0; --mint-soft:rgba(95,211,192,.12); --mint-line:rgba(95,211,192,.35);
+  --bg:#0c1316; --surface:#131d21; --line:#22323a; --line-2:#1a272d;
+  --ink:#e6f0f1; --ink-2:#b9c8cc; --muted:#8197a0; --faint:#5d717a;
+  --shadow:0 1px 2px rgba(0,0,0,.3); --shadow-lg:0 16px 40px rgba(0,0,0,.55);
+  color-scheme:dark;
+}
+[data-theme="midnight"] body{background:var(--bg)}
+[data-theme="midnight"] .topbar,[data-theme="midnight"] .bottom-nav{background:#0f181b;border-color:var(--line)}
+[data-theme="midnight"] .btn-primary{color:#06201c}
+[data-theme="midnight"] .shout,[data-theme="midnight"] .event .date,[data-theme="midnight"] .ann-band,[data-theme="midnight"] .guide-card,[data-theme="midnight"] .guide-hero,[data-theme="midnight"] .tour-art,[data-theme="midnight"] .live-sched,[data-theme="midnight"] .stat.dark,[data-theme="midnight"] .msg.me .b,[data-theme="midnight"] .role-tag.admin{background:#0f3a37}
+[data-theme="midnight"] .chip.active,[data-theme="midnight"] .type-tabs button.on{background:var(--teal);color:#06201c;border-color:var(--teal)}
+[data-theme="midnight"] .input,[data-theme="midnight"] .textarea,[data-theme="midnight"] .select,[data-theme="midnight"] .compose-who .sel select,[data-theme="midnight"] .tbl select{background:#0f181b;border-color:var(--line);color:var(--ink)}
+[data-theme="midnight"] .rx-stack .e{border-color:var(--surface)}
+[data-theme="midnight"] .cmt .bub,[data-theme="midnight"] .composer .fake,[data-theme="midnight"] .search input,[data-theme="midnight"] .c-input .box{background:#1b282e}
+[data-theme="midnight"] .comments.live-chat,[data-theme="midnight"] .chat-pane .msgs,[data-theme="midnight"] .ack-box{background:#111a1e}
+[data-theme="midnight"] .onboard{background:var(--surface)}
+[data-theme="midnight"] .role-tag.staff{background:#173a37;color:#9fe5d9}
+[data-theme="midnight"] .dot{border-color:#0f181b}
+[data-theme="midnight"] .vid .play{background:rgba(255,255,255,.92)}
+[data-theme="midnight"] img.emj{filter:none}
+
+/* ---------- 3. Viva: Microsoft 365 feel, indigo, crisp and light ---------- */
+[data-theme="viva"]{
+  --teal:#5b5fc7; --teal-2:#4f52b2; --teal-3:#4f52b2;
+  --mint:#7f85f5; --mint-soft:#e8ebfa; --mint-line:#c5cbfa;
+  --bg:#f5f5f5; --surface:#fff; --line:#e1dfdd; --line-2:#f3f2f1;
+  --ink:#242424; --ink-2:#424242; --muted:#616161; --faint:#9e9e9e;
+  --radius:8px; --radius-sm:6px; --tile-r:6px;
+  --font:'Segoe UI Variable','Segoe UI',-apple-system,BlinkMacSystemFont,Roboto,'Open Sans',sans-serif;
+  --shadow:0 1.6px 3.6px rgba(0,0,0,.11),0 .3px .9px rgba(0,0,0,.08);
+}
+[data-theme="viva"] .topbar{background:#ebebeb;border-bottom:1px solid #e0e0e0}
+[data-theme="viva"] .btn,[data-theme="viva"] .chip,[data-theme="viva"] .type-tabs button{border-radius:6px}
+[data-theme="viva"] .composer .fake,[data-theme="viva"] .search input,[data-theme="viva"] .c-input .box{border-radius:6px}
+[data-theme="viva"] .search input{background:#fff}
+[data-theme="viva"] .card{border:0}
+[data-theme="viva"] .nav a{border-radius:6px}
+[data-theme="viva"] .nav a .ico{border-radius:6px;border:0;background:transparent}
+[data-theme="viva"] .nav a.active{background:#fff;box-shadow:var(--shadow)}
+[data-theme="viva"] .nav a.active .ico{color:var(--teal)}
+[data-theme="viva"] .shout,[data-theme="viva"] .ann-band,[data-theme="viva"] .guide-card,[data-theme="viva"] .guide-hero,[data-theme="viva"] .tour-art,[data-theme="viva"] .live-sched,[data-theme="viva"] .event .date{background:linear-gradient(135deg,#464eb8,#7f85f5)}
+[data-theme="viva"] .ann-band .bar,[data-theme="viva"] .shout .lab .bar,[data-theme="viva"] .guide-hero .bar{background:#fff}
+[data-theme="viva"] .page-h h1{font-weight:600;font-size:22px}
+[data-theme="viva"] .post-body.big{font-weight:400}
+[data-theme="viva"] .topnav a.active::after{height:3px;background:var(--teal)}
+
+/* ---------- 4. Fresh: bright and modern, gradient header, coral highlights ---------- */
+[data-theme="fresh"]{
+  --teal:#0b4f57; --teal-2:#0e6370; --teal-3:#0f7a86;
+  --mint:#ff7a59; --mint-soft:#fff0eb; --mint-line:#ffc9b8;
+  --bg:#eef3f6; --surface:#fff; --line:#e2e9ee; --line-2:#f1f5f8;
+  --ink:#14232b; --ink-2:#3a4b54; --muted:#6a7c86;
+  --radius:20px;
+}
+[data-theme="fresh"] .topbar{background:linear-gradient(90deg,#072b31,#0f6a74 60%,#1b8a8f);border:0;color:#fff}
+[data-theme="fresh"] .topbar .brand img{filter:brightness(0) invert(1)}
+[data-theme="fresh"] .topbar .brand .word{color:#fff;border-color:rgba(255,255,255,.25)}
+[data-theme="fresh"] .topnav a{color:rgba(255,255,255,.7)}
+[data-theme="fresh"] .topnav a.active,[data-theme="fresh"] .topnav a:hover{color:#fff}
+[data-theme="fresh"] .topnav a.active::after{background:#ff7a59}
+[data-theme="fresh"] .topnav a:hover::before{background:rgba(255,255,255,.1)}
+[data-theme="fresh"] .topright .icon-btn{color:#fff}
+[data-theme="fresh"] .topright .icon-btn:hover{background:rgba(255,255,255,.12)}
+[data-theme="fresh"] .search input{background:rgba(255,255,255,.14);color:#fff}
+[data-theme="fresh"] .search input::placeholder{color:rgba(255,255,255,.7)}
+[data-theme="fresh"] .search svg{color:rgba(255,255,255,.8)}
+[data-theme="fresh"] .btn-primary{background:linear-gradient(135deg,#0b4f57,#0f7a86)}
+[data-theme="fresh"] .nav a.active{background:#fff;box-shadow:0 4px 14px rgba(11,79,87,.12)}
+[data-theme="fresh"] .nav a.active .ico{background:linear-gradient(135deg,#ff7a59,#ff9a76);color:#fff;border:0}
+[data-theme="fresh"] .card{border:0;box-shadow:0 2px 12px rgba(20,35,43,.06)}
+[data-theme="fresh"] .ob-ring{background:conic-gradient(#ff7a59 calc(var(--p)*1%),var(--line-2) 0)}
+[data-theme="fresh"] .ob-step .ob-e{background:#fff0eb;color:#e0603f}
+[data-theme="fresh"] .shout{background:linear-gradient(135deg,#072b31,#0f6a74)}
+[data-theme="fresh"] .guide-card,[data-theme="fresh"] .guide-hero{background:linear-gradient(135deg,#072b31,#0f6a74)}
+[data-theme="fresh"] .shout .lab .bar,[data-theme="fresh"] .ann-band .bar{background:#ff7a59}
+[data-theme="fresh"] .dot{background:#ff5a36}

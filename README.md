@@ -20,3 +20,4 @@ Staff and learner social network for Complete Hospitality Training. Workplace-st
 | 1.2 | 12/12/2026 | Andrew Macpherson | Refined look: flat Fluent emoji instead of 3D, line icons in the menu, composer, checklist and guides, CHT line illustrations for the welcome tour, shout-out badge medallion |
 | 1.2.1 | 12/12/2026 | Andrew Macpherson | Fix: feed failed to load (ambiguous posts and comments link after best answers were added) |
 | 1.3 | 12/12/2026 | Andrew Macpherson | Video posts (YouTube, Vimeo, Stream, mp4) with inline player, auto embed of video links, live video (live now, scheduled with countdown and reminders, replay), live chat, theatre view, Videos and live page |
+| 1.4 | 12/12/2026 | Andrew Macpherson | Themes: CHT Teal, Hospitality, Fresh, Microsoft 365 and Midnight (dark). Personal choice under Appearance, admin sets the default for everyone |

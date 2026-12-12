@@ -10,7 +10,8 @@ const POST_SELECT = `*,
   poll_votes(option_index,user_id),
   rsvps(status,user_id),
   saved_posts(user_id),
-  comments(count)`
+  comments(count),
+  post_views(count)`
 
 const norm = (r, me) => ({
   ...r,
@@ -23,6 +24,7 @@ const norm = (r, me) => ({
   rsvps: r.rsvps || [],
   saved: (r.saved_posts || []).some(s => s.user_id === me),
   comment_count: (r.comments && r.comments[0] && r.comments[0].count) || 0,
+  views: (r.post_views && r.post_views[0] && r.post_views[0].count) || 0,
 })
 
 function err(e) { if (e) throw new Error(e.message || String(e)) }
@@ -97,12 +99,22 @@ function supabaseApi() {
       const { error } = await sb.from('reactions').upsert({ post_id: postId, user_id: uid, type }); err(error)
     },
     async comments(postId) {
-      const { data, error } = await sb.from('comments').select(`*, author:profiles!comments_author_id_fkey(${PROFILE_COLS})`).eq('post_id', postId).order('created_at'); err(error); return data
+      const { data, error } = await sb.from('comments').select(`*, author:profiles!comments_author_id_fkey(${PROFILE_COLS}), reactions:comment_reactions(type,user_id)`).eq('post_id', postId).order('created_at'); err(error); return data
     },
     async addComment(postId, body, parentId) {
       const { error } = await sb.from('comments').insert({ post_id: postId, author_id: uid, body, parent_id: parentId || null }); err(error)
     },
     async deleteComment(id) { const { error } = await sb.from('comments').delete().eq('id', id); err(error) },
+    async reactComment(commentId, type) {
+      if (!type) { const { error } = await sb.from('comment_reactions').delete().match({ comment_id: commentId, user_id: uid }); err(error); return }
+      const { error } = await sb.from('comment_reactions').upsert({ comment_id: commentId, user_id: uid, type }); err(error)
+    },
+    async commentReactors(commentId) {
+      const { data, error } = await sb.from('comment_reactions').select(`type, user:profiles(${PROFILE_COLS})`).eq('comment_id', commentId); err(error); return data
+    },
+    async markBest(postId, commentId) { const { error } = await sb.from('posts').update({ best_comment_id: commentId }).eq('id', postId); err(error) },
+    async view(ids) { if (!ids.length) return; await sb.from('post_views').upsert(ids.map(post_id => ({ post_id, user_id: uid })), { onConflict: 'post_id,user_id', ignoreDuplicates: true }) },
+    async activity() { const { data, error } = await sb.rpc('my_activity'); err(error); return data },
     async ack(postId) { const { error } = await sb.from('acknowledgements').upsert({ post_id: postId, user_id: uid }); err(error) },
     async ackList(postId) {
       const { data, error } = await sb.from('acknowledgements').select(`created_at, user:profiles(${PROFILE_COLS})`).eq('post_id', postId).order('created_at'); err(error); return data
@@ -229,7 +241,7 @@ function demoApi() {
   const ago = (h) => new Date(now - h * 36e5).toISOString()
   const ahead = (d, h = 10) => { const x = new Date(now + d * 864e5); x.setHours(h, 0, 0, 0); return x.toISOString() }
   const id = () => Math.random().toString(36).slice(2, 10)
-  const P = (pid, full_name, role, job_title, extra = {}) => ({ id: pid, full_name, role, job_title, status: 'active', email: pid + '@demo', avatar_url: null, cover_url: null, campus: 'Melbourne', department: role === 'learner' ? null : 'Operations', course: null, bio: '', created_at: ago(900), ...extra })
+  const P = (pid, full_name, role, job_title, extra = {}) => ({ onboarded_at: null, id: pid, full_name, role, job_title, status: 'active', email: pid + '@demo', avatar_url: null, cover_url: null, campus: 'Melbourne', department: role === 'learner' ? null : 'Operations', course: null, bio: '', created_at: ago(900), ...extra })
   const db = {
     settings: { learner_dm: false, learner_home_posts: true, learner_create_groups: false, learner_auto_approve: false, community_guidelines: 'Be kind, be professional and keep it hospitality. Posts here are seen by CHT staff and learners. Do not share personal details, assessment answers or anything you would not say in class. Report anything that worries you and the CHT team will look at it.' },
     profiles: [
@@ -247,15 +259,15 @@ function demoApi() {
       P('ana', 'Ana Silva', 'learner', null, { course: 'SIT30821 Certificate III in Commercial Cookery', status: 'pending' }),
     ],
     groups: [
-      { id: 'g-ann', name: 'CHT Announcements', description: 'Official news from the CHT team. Only admins post here.', privacy: 'open', audience: 'everyone', kind: 'announcement', posting: 'admins', colour: '#072b31' },
-      { id: 'g-com', name: 'CHT Community', description: 'Everyone at CHT, staff and learners. Say hello, share wins and ask questions.', privacy: 'open', audience: 'everyone', kind: 'interest', posting: 'members', colour: '#0f5560' },
-      { id: 'g-staff', name: 'Staff Lounge', description: 'For CHT staff only. Team updates, shout-outs and the odd cake alert.', privacy: 'closed', audience: 'staff', kind: 'team', posting: 'members', colour: '#3b4a6b' },
-      { id: 'g-learn', name: 'Learner Lounge', description: 'For CHT learners. Study tips, placement stories and meeting your classmates.', privacy: 'open', audience: 'everyone', kind: 'class', posting: 'members', colour: '#8a5a2b' },
-      { id: 'g-cook', name: 'Commercial Cookery', description: 'SIT30821 learners and trainers. Kitchen tips, menus and placement chat.', privacy: 'open', audience: 'everyone', kind: 'class', posting: 'members', colour: '#7a3e48' },
-      { id: 'g-bar', name: 'Bar and Barista', description: 'Cocktails, coffee and the 6 Day Bar and Barista crew.', privacy: 'open', audience: 'everyone', kind: 'class', posting: 'members', colour: '#4b5d2e' },
-      { id: 'g-jobs', name: 'Jobs Board', description: 'Hospitality jobs and work placement opportunities shared by CHT.', privacy: 'open', audience: 'everyone', kind: 'interest', posting: 'admins', colour: '#235a7a' },
+      { auto_join: 'everyone', id: 'g-ann', name: 'CHT Announcements', description: 'Official news from the CHT team. Only admins post here.', privacy: 'open', audience: 'everyone', kind: 'announcement', posting: 'admins', colour: '#072b31' },
+      { auto_join: 'everyone', id: 'g-com', name: 'CHT Community', description: 'Everyone at CHT, staff and learners. Say hello, share wins and ask questions.', privacy: 'open', audience: 'everyone', kind: 'interest', posting: 'members', colour: '#0f5560' },
+      { auto_join: 'staff', id: 'g-staff', name: 'Staff Lounge', description: 'For CHT staff only. Team updates, shout-outs and the odd cake alert.', privacy: 'closed', audience: 'staff', kind: 'team', posting: 'members', colour: '#3b4a6b' },
+      { auto_join: 'learners', id: 'g-learn', name: 'Learner Lounge', description: 'For CHT learners. Study tips, placement stories and meeting your classmates.', privacy: 'open', audience: 'everyone', kind: 'class', posting: 'members', colour: '#8a5a2b' },
+      { auto_join: 'none', id: 'g-cook', name: 'Commercial Cookery', description: 'SIT30821 learners and trainers. Kitchen tips, menus and placement chat.', privacy: 'open', audience: 'everyone', kind: 'class', posting: 'members', colour: '#7a3e48' },
+      { auto_join: 'none', id: 'g-bar', name: 'Bar and Barista', description: 'Cocktails, coffee and the 6 Day Bar and Barista crew.', privacy: 'open', audience: 'everyone', kind: 'class', posting: 'members', colour: '#4b5d2e' },
+      { auto_join: 'everyone', id: 'g-jobs', name: 'Jobs Board', description: 'Hospitality jobs and work placement opportunities shared by CHT.', privacy: 'open', audience: 'everyone', kind: 'interest', posting: 'admins', colour: '#235a7a' },
     ],
-    members: [], posts: [], reactions: [], comments: [], acks: [], votes: [], rsvps: [], saved: [],
+    members: [], posts: [], reactions: [], comments: [], acks: [], votes: [], rsvps: [], saved: [], creacts: [], views: [],
     chats: [], chat_members: [], messages: [], notifications: [], reports: [],
   }
   db.groups.forEach(g => g.created_at = ago(2000))
@@ -280,29 +292,33 @@ function demoApi() {
     body: 'Bar and Barista graduation drinks\nCome and celebrate the December crew finishing their 6 Day course. Mocktails made by the graduates.' })
   const p5 = post({ author_id: 'matthew', type: 'poll', created_at: ago(30), group_id: 'g-staff', audience: 'staff',
     body: 'End of year team breakfast. Where are we going?', poll_options: ['Hardware Société', 'Higher Ground', 'Brunetti on Flinders Lane', 'Office pastries, I am busy'] })
-  const p6 = post({ author_id: 'priya', created_at: ago(3), group_id: 'g-learn', body: 'Anyone else doing their placement at a hotel kitchen next month? Keen to compare notes on rosters and what to bring on day one.' })
+  const p6 = post({ author_id: 'priya', created_at: ago(3), group_id: 'g-learn', body: 'Anyone else doing their placement at a hotel kitchen next month? 🧑‍🍳 Keen to compare notes on rosters and what to bring on day one. #placement' })
   const p7 = post({ author_id: 'marnie', created_at: ago(50), body: 'Reminder for staff: expense claims for December need to be in by 19/12/2026 so they make the last pay run before the break.', audience: 'staff' })
   const p8 = post({ author_id: 'andrew', type: 'shoutout', shoutout_to: 'lucia', badge: 'trainer', created_at: ago(70),
     body: 'Lucia has had 100 percent completion on her last two Commercial Cookery intakes. That is what great training looks like.' })
-  const p9 = post({ author_id: 'andrew', created_at: ago(2), group_id: 'g-jobs', body: 'Now hiring: Breakfast chef at a CBD hotel, full time, apprentices welcome. Message me if you would like a referral.' })
+  const p9 = post({ author_id: 'andrew', created_at: ago(2), group_id: 'g-jobs', body: 'Now hiring 🔥 Breakfast chef at a CBD hotel, full time, apprentices welcome. @[Lucia Romano](lucia) has the details, or message me if you would like a referral. #jobs #placement' })
   const p10 = post({ author_id: 'mei', type: 'question', created_at: ago(6), group_id: 'g-bar', body: 'What milk ratio are you all using for a flat white on the Synesso? My microfoam keeps going too thick.' })
   const p11 = post({ author_id: 'sophie', type: 'event', created_at: ago(40), event_start: ahead(3, 11), event_end: ahead(3, 12), event_location: 'Teams', audience: 'staff',
     body: '2025 Standards refresher (30 minutes)\nQuick run through of the Outcome Standards changes before the new year. Bring your questions.' })
   const r = (p, u, t = 'like') => db.reactions.push({ post_id: p.id, user_id: u, type: t, created_at: ago(1) })
-  ;['warrick', 'sophie', 'marnie', 'lucia', 'priya', 'jack', 'mei'].forEach((u, i) => r(p1, u, ['like', 'celebrate', 'love', 'like', 'celebrate', 'like', 'clap'][i]))
-  ;['andrew', 'marnie', 'matthew', 'lucia', 'tom'].forEach((u, i) => r(p2, u, ['clap', 'love', 'celebrate', 'clap', 'love'][i]))
+  ;['warrick', 'sophie', 'marnie', 'lucia', 'priya', 'jack', 'mei'].forEach((u, i) => r(p1, u, ['like', 'celebrate', 'love', 'thanks', 'celebrate', 'like', 'praise'][i]))
+  ;['andrew', 'marnie', 'matthew', 'lucia', 'tom'].forEach((u, i) => r(p2, u, ['praise', 'love', 'celebrate', 'medal', 'love'][i]))
   ;['andrew', 'jack', 'sam'].forEach(u => r(p3, u, 'celebrate'))
-  ;['warrick', 'sophie', 'tom', 'priya'].forEach(u => r(p8, u, 'clap'))
+  ;['warrick', 'sophie', 'tom', 'priya'].forEach(u => r(p8, u, ['praise','medal','love','starstruck'][['warrick', 'sophie', 'tom', 'priya'].indexOf(u)]))
   ;['jack', 'sam'].forEach(u => r(p6, u, 'like'))
   ;['priya', 'sophie', 'warrick'].forEach(u => db.acks.push({ post_id: p1.id, user_id: u, created_at: ago(10) }))
   ;[['andrew', 1], ['sophie', 0], ['marnie', 1], ['lucia', 2], ['tom', 1]].forEach(([u, i]) => db.votes.push({ post_id: p5.id, user_id: u, option_index: i }))
   ;['mei', 'andrew', 'lucia'].forEach(u => db.rsvps.push({ post_id: p4.id, user_id: u, status: 'going' }))
   const c = (p, u, body, h, parent) => { const x = { id: id(), post_id: p.id, author_id: u, body, parent_id: parent || null, hidden: false, created_at: ago(h) }; db.comments.push(x); return x }
   c(p2, 'andrew', 'Couldn\'t agree more. Legend.', 4)
-  c(p2, 'lucia', 'Thank you Sophie! 👏', 3)
+  const cl = c(p2, 'lucia', 'Thank you Sophie! 👏👏', 3)
+  db.creacts.push({ comment_id: cl.id, user_id: 'sophie', type: 'love' })
   const c1 = c(p6, 'jack', 'Me! Starting at the Langham on the 12th.', 2.5)
   c(p6, 'priya', 'Nice, we should catch up after week one.', 2, c1.id)
-  c(p10, 'tom', 'Stretch less, roll more. Aim for wet paint texture. I will show you tomorrow.', 5)
+  const ct = c(p10, 'tom', 'Stretch less, roll more. Aim for wet paint texture ☕ I will show you tomorrow.', 5)
+  c(p10, 'lucia', 'Tom is the microfoam wizard, listen to him 🧙', 4.5)
+  p10.best_comment_id = ct.id
+  db.creacts.push({ comment_id: ct.id, user_id: 'mei', type: 'thanks' }, { comment_id: ct.id, user_id: 'andrew', type: 'agree' })
   c(p3, 'priya', 'Thank you chef!! 😊', 7)
 
   const ch1 = { id: 'c1', is_group: false, name: null, created_at: ago(30), last_message_at: ago(1) }
@@ -320,7 +336,8 @@ function demoApi() {
   const n = (u, actor, type, text, h, post_id, read) => db.notifications.push({ id: id(), user_id: u, actor_id: actor, type, text, post_id, created_at: ago(h), read_at: read ? ago(h) : null })
   n('andrew', 'sophie', 'comment', 'commented on your post', 0.6, p1.id)
   n('andrew', 'ana', 'signup', 'is waiting for approval to join CHT Connect', 1.2)
-  n('andrew', 'warrick', 'reaction', 'reacted to your post', 2, p8.id)
+  n('andrew', 'warrick', 'reaction', 'reacted to your post', 2, p8.id); db.notifications[db.notifications.length - 1].emoji = 'praise'
+  n('andrew', 'lucia', 'mention', 'mentioned you in a comment', 1.5, p6.id)
   n('andrew', 'matthew', 'reaction', 'reacted to your post', 9, p1.id, true)
   n('sophie', 'warrick', 'shoutout', 'gave you a shout-out', 5, p2.id)
   n('priya', 'lucia', 'shoutout', 'gave you a shout-out', 8, p3.id)
@@ -342,6 +359,7 @@ function demoApi() {
     votes: db.votes.filter(v => v.post_id === p.id), rsvps: db.rsvps.filter(v => v.post_id === p.id),
     saved: db.saved.some(s => s.post_id === p.id && s.user_id === me),
     comment_count: db.comments.filter(c => c.post_id === p.id && (!c.hidden || isAdmin())).length,
+    views: Math.max(db.views.filter(v => v.post_id === p.id).length, p.reactions_seed || 0) + db.reactions.filter(r => r.post_id === p.id).length + 3,
   })
   const wait = (v) => new Promise(r => setTimeout(() => r(structuredClone(v)), 60))
   const fail = (msg) => { throw new Error(msg) }
@@ -391,7 +409,12 @@ function demoApi() {
       db.reactions = db.reactions.filter(r => !(r.post_id === pid && r.user_id === me))
       if (type) { db.reactions.push({ post_id: pid, user_id: me, type }); notify(db.posts.find(p => p.id === pid).author_id, 'reaction', 'reacted to your post', { post_id: pid }) }
     },
-    async comments(pid) { return wait(db.comments.filter(c => c.post_id === pid && (!c.hidden || isAdmin() || c.author_id === me)).sort((a, b) => a.created_at.localeCompare(b.created_at)).map(c => ({ ...c, author: prof(c.author_id) }))) },
+    async comments(pid) { return wait(db.comments.filter(c => c.post_id === pid && (!c.hidden || isAdmin() || c.author_id === me)).sort((a, b) => a.created_at.localeCompare(b.created_at)).map(c => ({ ...c, author: prof(c.author_id), reactions: db.creacts.filter(r => r.comment_id === c.id) }))) },
+    async reactComment(cid, type) { db.creacts = db.creacts.filter(r => !(r.comment_id === cid && r.user_id === me)); if (type) db.creacts.push({ comment_id: cid, user_id: me, type }) },
+    async commentReactors(cid) { return wait(db.creacts.filter(r => r.comment_id === cid).map(r => ({ type: r.type, user: prof(r.user_id) }))) },
+    async markBest(pid, cid) { db.posts.find(p => p.id === pid).best_comment_id = cid },
+    async view(ids) { ids.forEach(post_id => { if (!db.views.some(v => v.post_id === post_id && v.user_id === me)) db.views.push({ post_id, user_id: me }) }) },
+    async activity() { return wait({ posts: db.posts.filter(p => p.author_id === me).length, comments: db.comments.filter(c => c.author_id === me).length, reactions: db.reactions.filter(r => r.user_id === me).length, shoutouts: db.posts.filter(p => p.author_id === me && p.type === 'shoutout').length, acks: db.acks.filter(a => a.user_id === me).length }) },
     async addComment(pid, body, parent) {
       db.comments.push({ id: id(), post_id: pid, author_id: me, body, parent_id: parent || null, hidden: false, created_at: new Date().toISOString() })
       notify(db.posts.find(p => p.id === pid).author_id, 'comment', 'commented on your post', { post_id: pid })

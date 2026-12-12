@@ -1,6 +1,7 @@
 // CHT Connect v1.0 : app
 import { icon } from './icons.js'
 import { createApi } from './data.js'
+import { fluent, emojify, onlyEmoji, REACTIONS, rx, openEmojiPicker, insertAtCursor, loadEmoji } from './emoji.js'
 
 const CFG = window.CHT_CONNECT_CONFIG || {}
 const LOGO = CFG.LOGO_URL || 'https://cht.edu.au/wp-content/uploads/2022/04/cht_logo_web_land.svg'
@@ -9,10 +10,6 @@ const api = createApi()
 const $ = (s, r = document) => r.querySelector(s)
 const $$ = (s, r = document) => [...r.querySelectorAll(s)]
 
-const REACTIONS = [
-  { k: 'like', e: '👍', l: 'Like' }, { k: 'love', e: '❤️', l: 'Love' }, { k: 'celebrate', e: '🎉', l: 'Celebrate' },
-  { k: 'clap', e: '👏', l: 'Applause' }, { k: 'insightful', e: '💡', l: 'Insightful' }, { k: 'haha', e: '😄', l: 'Haha' },
-]
 const BADGES = [
   { k: 'above', e: '🚀', l: 'Above and beyond' }, { k: 'team', e: '🤝', l: 'Team player' }, { k: 'learner', e: '⭐', l: 'Learner star' },
   { k: 'service', e: '🍽️', l: 'Great service' }, { k: 'milestone', e: '🏆', l: 'Milestone' }, { k: 'welcome', e: '👋', l: 'Welcome aboard' },
@@ -27,7 +24,11 @@ const S = { me: null, settings: {}, groups: [], notifUnread: 0, chatUnread: 0, p
 
 // ------------------------------------------------------------------ helpers
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
-const linkify = (s) => esc(s).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>')
+const linkify = (s, opts) => emojify(esc(s)
+  .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>')
+  .replace(/@\[([^\]]+)\]\(([\w-]+)\)/g, '<a class="mention" href="#/u/$2">@$1</a>')
+  .replace(/(^|[\s(])#([A-Za-z][\w-]{1,40})/g, '$1<a class="tag" href="#/search?q=%23$2">#$2</a>'), opts)
+const plain = (s) => String(s || '').replace(/@\[([^\]]+)\]\([\w-]+\)/g, '@$1')
 const initials = (n) => (n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase()
 const colourFor = (id) => { let h = 0; for (const c of String(id || '')) h = (h * 31 + c.charCodeAt(0)) >>> 0; return AV_COLOURS[h % AV_COLOURS.length] }
 const avatar = (p, size = 40) => p?.avatar_url
@@ -98,7 +99,7 @@ async function route() {
   renderShell()
   const p = S.route.page
   const pages = { home: pageHome, groups: pageGroups, g: pageGroup, people: pagePeople, u: pageProfile, events: pageEvents,
-    recognition: pageRecognition, chats: pageChats, notifications: pageNotifications, saved: pageSaved, admin: pageAdmin, search: pageSearch, post: pagePost }
+    recognition: pageRecognition, chats: pageChats, notifications: pageNotifications, saved: pageSaved, admin: pageAdmin, search: pageSearch, post: pagePost, guides: pageGuides }
   const fn = pages[p] || pageHome
   const main = $('#main'); main.innerHTML = '<div class="feed"><div class="card card-pad muted">Loading…</div></div>'
   window.scrollTo(0, 0)
@@ -203,7 +204,8 @@ function demoBar() {
 }
 function leftNav() {
   const r = S.route
-  const item = (k, h, i, l, extra = '') => `<a href="${h}" class="${r.page === k ? 'active' : ''}"><span class="ico">${icon(i)}</span>${l}${extra}</a>`
+  const NE = { home: '🏠', bell: '🔔', chat: '💬', groups: '👥', people: '🙋', calendar: '📅', award: '🏆', bookmark: '📌', shield: '💼', book: '📚' }
+  const item = (k, h, i, l, extra = '') => `<a href="${h}" class="${r.page === k ? 'active' : ''}"><span class="ico fl">${fluent(NE[i] || '⭐', 'emj')}</span>${l}${extra}</a>`
   const gs = myGroups()
   return `<nav class="nav">
     <a href="#/u/${S.me.id}" class="${r.page === 'u' && r.id === S.me.id ? 'active' : ''}">${avatar(S.me, 36)}<span>${esc(S.me.full_name)}</span></a>
@@ -215,6 +217,7 @@ function leftNav() {
     ${item('events', '#/events', 'calendar', 'Events')}
     ${item('recognition', '#/recognition', 'award', 'Recognition')}
     ${item('saved', '#/saved', 'bookmark', 'Saved')}
+    ${item('guides', '#/guides', 'book', 'Guides')}
     ${isAdmin() ? item('admin', '#/admin', 'shield', 'Admin centre') : ''}
     <div class="nav-title">Your groups ${isStaff() || setting('learner_create_groups') ? '<a href="#" data-a="newGroup">+ Create</a>' : ''}</div>
     ${gs.map(g => `<a href="#/g/${g.id}" class="${r.page === 'g' && r.id === g.id ? 'active' : ''}"><span class="gtile" style="background:${esc(g.colour || '#072b31')}">${esc(initials(g.name))}</span><span>${esc(g.name)}</span></a>`).join('') || '<div class="foot">You have not joined any groups yet.</div>'}
@@ -240,97 +243,114 @@ async function renderRight() {
   const today = new Date(); const soon = people.filter(p => p.birthday).map(p => { const b = new Date(p.birthday); const n = new Date(today.getFullYear(), b.getMonth(), b.getDate()); if (n < new Date(today.toDateString())) n.setFullYear(n.getFullYear() + 1); return { p, n } }).filter(x => x.n - today < 8 * 864e5).sort((a, b) => a.n - b.n)
   const ann = people.filter(p => p.started_on && p.role !== 'learner').map(p => { const b = new Date(p.started_on); const n = new Date(today.getFullYear(), b.getMonth(), b.getDate()); return { p, n, y: today.getFullYear() - b.getFullYear() } }).filter(x => x.y > 0 && x.n >= new Date(today.toDateString()) && x.n - today < 8 * 864e5)
   $('#rBdays').innerHTML = `<div class="card-h"><h3>Celebrations</h3></div><div class="card-b w-list">${
-    [...soon.map(x => `<a class="w-item" href="#/u/${x.p.id}">${avatar(x.p, 32)}<span class="t"><b>${esc(x.p.full_name)}</b><span>🎂 Birthday ${x.n.toDateString() === today.toDateString() ? 'today' : DAYS[x.n.getDay()]}</span></span></a>`),
-      ...ann.map(x => `<a class="w-item" href="#/u/${x.p.id}">${avatar(x.p, 32)}<span class="t"><b>${esc(x.p.full_name)}</b><span>🎉 ${x.y} year${x.y > 1 ? 's' : ''} at CHT · ${fmtDate(x.n)}</span></span></a>`)].join('')
+    [...soon.map(x => `<a class="w-item" href="#/u/${x.p.id}">${avatar(x.p, 32)}<span class="t"><b>${esc(x.p.full_name)}</b><span>${fluent('🎂', 'emj')} Birthday ${x.n.toDateString() === today.toDateString() ? 'today' : DAYS[x.n.getDay()]}</span></span></a>`),
+      ...ann.map(x => `<a class="w-item" href="#/u/${x.p.id}">${avatar(x.p, 32)}<span class="t"><b>${esc(x.p.full_name)}</b><span>${fluent('🎉', 'emj')} ${x.y} year${x.y > 1 ? 's' : ''} at CHT · ${fmtDate(x.n)}</span></span></a>`)].join('')
     || `<div class="muted small" style="padding:6px 8px">No birthdays or work anniversaries this week.</div>`}</div>`
 }
 
 // ------------------------------------------------------------------ posts
-function reactionSummary(p) {
-  if (!p.reactions.length) return '<span></span>'
-  const counts = {}; p.reactions.forEach(r => counts[r.type] = (counts[r.type] || 0) + 1)
-  const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => REACTIONS.find(x => x.k === k)?.e || '👍')
-  return `<button class="rx-stack" data-a="reactors" data-id="${p.id}">${top.map(e => `<span class="e">${e}</span>`).join('')}<span style="margin-left:6px">${p.reactions.length}</span></button>`
+function rxSummary(list, id, kind = 'post', post = '') {
+  if (!list || !list.length) return '<span></span>'
+  const counts = {}; list.forEach(r => { const k = rx(r.type).k; counts[k] = (counts[k] || 0) + 1 })
+  const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 3)
+  const mine = list.some(r => r.user_id === S.me.id)
+  const label = kind === 'comment' ? list.length : mine ? (list.length === 1 ? 'You' : `You and ${list.length - 1} other${list.length === 2 ? '' : 's'}`) : list.length
+  return `<button class="rx-stack ${kind}" data-a="reactors" data-id="${id}" data-kind="${kind}" data-post="${post}">${top.map(([k]) => `<span class="e">${fluent(rx(k).e, 'emj')}</span>`).join('')}<span class="n">${label}</span></button>`
 }
+const rxBar = (id, kind, post = '') => `<div class="rx-pick" role="toolbar" aria-label="Reactions">${REACTIONS.slice(0, 6).map(r => `<button data-a="react" data-kind="${kind}" data-id="${id}" data-post="${post}" data-t="${r.k}" aria-label="${r.l}"><span class="tip">${r.l}</span>${fluent(r.e, 'emj')}</button>`).join('')}<button class="more" data-a="rxMore" data-kind="${kind}" data-id="${id}" data-post="${post}" aria-label="More reactions" title="More reactions">${icon('plus')}</button></div>`
 function postHTML(p) {
   S.posts.set(p.id, p)
   const a = p.author || {}
-  const mine = p.author_id === S.me.id
   const myRx = p.reactions.find(r => r.user_id === S.me.id)
-  const rxDef = myRx ? REACTIONS.find(r => r.k === myRx.type) : null
+  const rxDef = myRx ? rx(myRx.type) : null
   const groupBit = p.group && S.route.page !== 'g' ? `<span class="arrow">▸</span><a href="#/g/${p.group.id}">${esc(p.group.name)}</a>` : ''
   const aud = p.audience === 'staff' ? `${icon('lock')} Staff only` : (p.group ? (p.group.privacy === 'open' ? icon('globe') : icon('lock')) : `${icon('globe')} Everyone`)
   let special = ''
   if (p.type === 'shoutout' && p.shoutee) {
     const b = BADGES.find(x => x.k === p.badge) || BADGES[0]
-    special = `<div class="shout"><div class="lab"><span class="bar"></span>Shout-out</div>
+    special = `<div class="shout"><div class="shout-badge">${fluent(b.e, 'emj')}</div><div class="lab"><span class="bar"></span>Shout-out</div>
       <a class="to" href="#/u/${p.shoutee.id}">${avatar(p.shoutee, 48)}<span><span class="n">For <b>${esc(p.shoutee.full_name)}</b></span><br><span class="r">${esc(subline(p.shoutee))}</span></span></a>
-      <div class="q">“${esc(p.body)}”</div>
-      <span class="badge"><span class="e">${b.e}</span>${esc(b.l)}</span></div>`
+      <div class="q">“${linkify(p.body)}”</div>
+      <span class="badge">${fluent(b.e, 'emj')}${esc(b.l)}</span></div>`
   }
   if (p.type === 'event' && p.event_start) {
     const d = new Date(p.event_start); const [title, ...rest] = p.body.split('\n'); const my = p.rsvps.find(r => r.user_id === S.me.id)?.status
     const going = p.rsvps.filter(r => r.status === 'going').length, maybe = p.rsvps.filter(r => r.status === 'maybe').length
     special = `<div class="event"><div class="date"><span class="m">${MONTHS[d.getMonth()]}</span><span class="d">${d.getDate()}</span><span class="w">${DAYS[d.getDay()]}</span></div>
-      <div class="info"><h4>${esc(title)}</h4>${rest.join('\n').trim() ? `<div class="muted" style="white-space:pre-wrap;font-size:14px">${linkify(rest.join('\n').trim())}</div>` : ''}
+      <div class="info"><h4>${linkify(title)}</h4>${rest.join('\n').trim() ? `<div class="muted" style="white-space:pre-wrap;font-size:14px">${linkify(rest.join('\n').trim())}</div>` : ''}
       <div class="l">${icon('clock')}${fmtDate(d)}, ${fmtTime(d)}${p.event_end ? ' to ' + fmtTime(p.event_end) : ''}</div>
       ${p.event_location ? `<div class="l">${icon('mappin')}${esc(p.event_location)}</div>` : ''}
       <div class="l">${icon('users')}${going} going${maybe ? ` · ${maybe} maybe` : ''}</div>
-      <div class="rsvp">${[['going', 'Going'], ['maybe', 'Maybe'], ['no', 'Can\'t go']].map(([k, l]) => `<button class="btn btn-sm btn-outline ${my === k ? 'on' : ''}" data-a="rsvp" data-id="${p.id}" data-s="${k}">${my === k ? icon('check') : ''}${l}</button>`).join('')}</div></div></div>`
+      <div class="rsvp">${[['going', 'Going', '🙋'], ['maybe', 'Maybe', '🤔'], ['no', 'Can\'t go', '😢']].map(([k, l, e]) => `<button class="btn btn-sm btn-outline ${my === k ? 'on' : ''}" data-a="rsvp" data-id="${p.id}" data-s="${k}">${fluent(e, 'emj')}${l}</button>`).join('')}</div></div></div>`
   }
   if (p.type === 'poll') {
     const total = p.votes.length; const my = p.votes.find(v => v.user_id === S.me.id)?.option_index
     special = `<div class="poll">${p.poll_options.map((o, i) => { const n = p.votes.filter(v => v.option_index === i).length; const pc = total ? Math.round(n / total * 100) : 0
-      return `<button class="opt ${my === i ? 'mine' : ''}" data-a="vote" data-id="${p.id}" data-i="${i}"><span class="fill" style="width:${my != null ? pc : 0}%"></span><span>${my === i ? '✓ ' : ''}${esc(o)}</span>${my != null ? `<span>${pc}%</span>` : ''}</button>` }).join('')}
+      return `<button class="opt ${my === i ? 'mine' : ''}" data-a="vote" data-id="${p.id}" data-i="${i}"><span class="fill" style="width:${my != null ? pc : 0}%"></span><span>${my === i ? '✓ ' : ''}${linkify(o)}</span>${my != null ? `<span>${pc}%</span>` : ''}</button>` }).join('')}
       <div class="total">${total} vote${total === 1 ? '' : 's'}${my == null ? ' · vote to see results' : ''}</div></div>`
   }
-  const body = p.type === 'shoutout' ? '' : p.type === 'event' ? '' : p.body
-    ? `<div class="post-body ${p.body.length < 90 && !p.media.length && p.type === 'update' ? 'big' : ''}">${p.type === 'question' ? '<b style="color:var(--teal-3)">Question · </b>' : ''}${linkify(p.body)}</div>` : ''
+  const big = p.type === 'update' && !p.media.length && (onlyEmoji(p.body) || plain(p.body).length < 90)
+  const body = p.type === 'shoutout' || p.type === 'event' ? '' : p.body
+    ? `<div class="post-body ${big ? 'big' : ''}">${p.type === 'question' ? `<span class="q-tag ${p.best_comment_id ? 'answered' : ''}">${p.best_comment_id ? icon('check') + 'Answered' : fluent('❓', 'emj') + 'Question'}</span>` : ''}${linkify(p.body, { jumbo: onlyEmoji(p.body) })}</div>` : ''
   const media = p.media.length ? `<div class="media n${Math.min(p.media.length, 4)}">${p.media.slice(0, 4).map((u, i) => `<div class="m" data-a="lightbox" data-src="${esc(u)}"><img src="${esc(u)}" alt="" loading="lazy">${i === 3 && p.media.length > 4 ? `<span class="more">+${p.media.length - 4}</span>` : ''}</div>`).join('')}</div>` : ''
   const acked = p.acks.includes(S.me.id)
   const ack = p.require_ack ? `<div class="ack-box ${acked ? 'done' : ''}"><span class="t">${acked ? '✓ You have read this' : 'Please confirm you have read this announcement.'}<br><span class="muted small">Seen by ${p.acks.length}</span></span>
     ${acked ? '' : `<button class="btn btn-primary btn-sm" data-a="ack" data-id="${p.id}">${icon('check')} I have read this</button>`}
     ${isStaff() ? `<button class="btn btn-ghost btn-sm" data-a="ackList" data-id="${p.id}">${icon('eye')} Who</button>` : ''}</div>` : ''
-  return `<article class="card post" id="post-${p.id}">
+  const right = [p.comment_count ? `<button data-a="toggleComments" data-id="${p.id}">${p.comment_count} comment${p.comment_count === 1 ? '' : 's'}</button>` : '', p.views ? `<span title="People who have seen this post">Seen by ${p.views}</span>` : ''].filter(Boolean).join('<span class="sep">·</span>')
+  return `<article class="card post" id="post-${p.id}" data-pid="${p.id}">
     ${p.hidden ? '<div class="ann-band" style="background:var(--danger)">Hidden by an admin. Only you and admins can see this.</div>' : ''}
-    ${p.type === 'announcement' ? `<div class="ann-band"><span class="bar"></span>${icon('megaphone')} Announcement</div>` : ''}
+    ${p.type === 'announcement' ? `<div class="ann-band"><span class="bar"></span>${fluent('📣', 'emj')} Announcement</div>` : ''}
     ${p.pinned && p.type !== 'announcement' ? `<div class="pin-flag">${icon('pin')} Pinned</div>` : ''}
     <div class="post-h"><a href="#/u/${a.id}">${avatar(a, 40)}</a>
       <div class="who"><div class="name"><a href="#/u/${a.id}">${esc(a.full_name)}</a> ${roleTag(a)}${groupBit}</div>
       <div class="meta"><a href="#/post/${p.id}">${ago(p.created_at)}</a>${p.edited_at ? ' · Edited' : ''} · ${aud}</div></div>
       <button class="icon-btn" data-a="postMenu" data-id="${p.id}" aria-label="Post options">${icon('more')}</button></div>
     ${body}${special}${media}${ack}
-    <div class="counts">${reactionSummary(p)}<button data-a="toggleComments" data-id="${p.id}">${p.comment_count ? `${p.comment_count} comment${p.comment_count === 1 ? '' : 's'}` : ''}</button></div>
+    <div class="counts">${rxSummary(p.reactions, p.id, 'post')}<span class="r">${right}</span></div>
     <div class="actions">
-      <div class="rx-wrap"><button class="${myRx ? 'on' : ''}" data-a="like" data-id="${p.id}">${rxDef && rxDef.k !== 'like' ? `<span style="font-size:18px">${rxDef.e}</span>` : icon('like', myRx ? 'fill="currentColor" fill-opacity=".15"' : '')}${rxDef ? rxDef.l : 'Like'}</button>
-        <div class="rx-pick">${REACTIONS.map(r => `<button title="${r.l}" aria-label="${r.l}" data-a="react" data-id="${p.id}" data-t="${r.k}">${r.e}</button>`).join('')}</div></div>
-      <button data-a="toggleComments" data-id="${p.id}">${icon('comment')}Comment</button>
-      <button class="${p.saved ? 'on' : ''}" data-a="save" data-id="${p.id}">${icon('bookmark', p.saved ? 'fill="currentColor"' : '')}${p.saved ? 'Saved' : 'Save'}</button>
+      <div class="rx-wrap"><button class="rx-btn ${myRx ? 'on' : ''}" data-a="like" data-id="${p.id}" ${myRx ? `style="color:${rxColour(rxDef.k)}"` : ''}>${myRx ? fluent(rxDef.e, 'emj btn-emj') : icon('like')}<span>${myRx ? rxDef.l : 'Like'}</span></button>${rxBar(p.id, 'post')}</div>
+      <button data-a="toggleComments" data-id="${p.id}">${icon('comment')}<span>${p.type === 'question' ? 'Answer' : 'Comment'}</span></button>
+      <button class="${p.saved ? 'on' : ''}" data-a="save" data-id="${p.id}">${icon('bookmark', p.saved ? 'fill="currentColor"' : '')}<span>${p.saved ? 'Saved' : 'Save'}</span></button>
     </div>
     <div class="comments ${S.openComments.has(p.id) ? '' : 'hidden'}" id="cm-${p.id}"></div>
   </article>`
 }
+const rxColour = (k) => ({ love: '#d63346', heartbroken: '#d63346', laugh: '#c98a00', celebrate: '#c46a1a', sad: '#c98a00', thanks: '#b4741f', angry: '#c2410c' }[k] || 'var(--teal)')
 async function refreshPost(id) {
   const p = await api.post(id); const el = $('#post-' + id); if (!el) return
   if (!p) { el.remove(); return }
   el.outerHTML = postHTML(p)
+  observePosts()
   if (S.openComments.has(id)) loadComments(id)
 }
 async function loadComments(id) {
   const box = $('#cm-' + id); if (!box) return
   box.classList.remove('hidden')
+  const post = S.posts.get(id) || {}
   const list = await api.comments(id)
-  const top = list.filter(c => !c.parent_id)
+  const canBest = post.type === 'question' && (post.author_id === S.me.id || isStaff())
+  let top = list.filter(c => !c.parent_id)
+  if (post.best_comment_id) top = [...top.filter(c => c.id === post.best_comment_id), ...top.filter(c => c.id !== post.best_comment_id)]
   const one = (c) => {
     const reps = list.filter(x => x.parent_id === c.id)
-    return `<div class="cmt">${avatar(c.author, 32)}<div style="flex:1;min-width:0"><div class="bub" ${c.hidden ? 'style="opacity:.55"' : ''}><a class="n" href="#/u/${c.author?.id}">${esc(c.author?.full_name)}</a> ${roleTag(c.author)}<div class="t">${linkify(c.body)}</div></div>
-      <div class="cm-meta"><span>${ago(c.created_at)}</span>${!c.parent_id ? `<button data-a="reply" data-id="${id}" data-c="${c.id}" data-n="${esc(firstName(c.author))}">Reply</button>` : ''}
-      ${c.author_id === S.me.id || isAdmin() ? `<button data-a="delComment" data-id="${id}" data-c="${c.id}">Delete</button>` : `<button data-a="reportComment" data-id="${id}" data-c="${c.id}">Report</button>`}</div>
+    const best = c.id === post.best_comment_id
+    const mine = (c.reactions || []).find(r => r.user_id === S.me.id)
+    const big = onlyEmoji(c.body)
+    return `<div class="cmt ${best ? 'best' : ''}" id="c-${c.id}">${avatar(c.author, 32)}<div style="flex:1;min-width:0">
+      ${best ? `<div class="best-flag">${icon('check')} Best answer</div>` : ''}
+      <div class="bub-wrap"><div class="bub ${big ? 'jumbo' : ''}" ${c.hidden ? 'style="opacity:.55"' : ''}><a class="n" href="#/u/${c.author?.id}">${esc(c.author?.full_name)}</a> ${roleTag(c.author)}<div class="t">${linkify(c.body, { jumbo: big })}</div></div>
+        ${(c.reactions || []).length ? rxSummary(c.reactions, c.id, 'comment', id) : ''}</div>
+      <div class="cm-meta"><span class="rx-wrap mini"><button class="${mine ? 'on' : ''}" data-a="reactC" data-id="${c.id}" data-post="${id}" ${mine ? `style="color:${rxColour(rx(mine.type).k)}"` : ''}>${mine ? rx(mine.type).l : 'Like'}</button>${rxBar(c.id, 'comment', id)}</span>
+      ${!c.parent_id ? `<button data-a="reply" data-id="${id}" data-c="${c.id}" data-n="${esc(firstName(c.author))}">Reply</button>` : ''}
+      ${canBest && !c.parent_id ? `<button data-a="best" data-id="${id}" data-c="${best ? '' : c.id}">${best ? 'Unmark best answer' : 'Mark as best answer'}</button>` : ''}
+      ${c.author_id === S.me.id || isAdmin() ? `<button data-a="delComment" data-id="${id}" data-c="${c.id}">Delete</button>` : `<button data-a="reportComment" data-id="${id}" data-c="${c.id}">Report</button>`}
+      <span>${ago(c.created_at)}</span></div>
       ${reps.length ? `<div class="replies">${reps.map(one).join('')}</div>` : ''}<div id="rp-${c.id}"></div></div></div>`
   }
-  box.innerHTML = top.map(one).join('') + commentInput(id)
+  box.innerHTML = top.map(one).join('') + commentInput(id, '', post.type === 'question' ? 'Write an answer…' : 'Write a comment…')
 }
-const commentInput = (id, parent = '', ph = 'Write a comment…') => `<form class="c-input" data-post="${id}" data-parent="${parent}">${avatar(S.me, 32)}<div class="box"><input placeholder="${esc(ph)}" maxlength="2000" required><button class="send" aria-label="Send">${icon('send')}</button></div></form>`
+const commentInput = (id, parent = '', ph = 'Write a comment…') => `<form class="c-input" data-post="${id}" data-parent="${parent}">${avatar(S.me, 32)}<div class="box"><input class="mentionable" placeholder="${esc(ph)}" maxlength="2000" required><button type="button" class="send" data-a="emojiIn" aria-label="Insert emoji">${icon('smile')}</button><button class="send" aria-label="Send">${icon('send')}</button></div></form>`
 
 async function renderFeed(container, opts, { empty } = {}) {
   const list = await api.feed(opts)
@@ -338,27 +358,40 @@ async function renderFeed(container, opts, { empty } = {}) {
   const html = list.map(postHTML).join('')
   if (opts.before) container.insertAdjacentHTML('beforeend', html); else container.innerHTML = html
   list.forEach(p => { if (S.openComments.has(p.id)) loadComments(p.id) })
+  observePosts()
   $('#more')?.remove()
   if (list.length === (opts.limit || 15)) {
     container.insertAdjacentHTML('afterend', `<button class="btn btn-ghost btn-block" id="more">Load more</button>`)
     $('#more').onclick = () => renderFeed(container, { ...opts, before: list[list.length - 1].created_at })
   }
 }
+// Seen by: record posts that stay on screen for a second
+const viewQueue = new Set(), viewed = new Set()
+let viewObs = null, viewTimer = null
+function observePosts() {
+  if (!('IntersectionObserver' in window)) return
+  if (!viewObs) viewObs = new IntersectionObserver((entries) => entries.forEach(en => {
+    const id = en.target.dataset.pid; if (!id || viewed.has(id)) return
+    if (en.isIntersecting) en.target._t = setTimeout(() => { viewed.add(id); viewQueue.add(id); clearTimeout(viewTimer); viewTimer = setTimeout(flushViews, 1500) }, 1000)
+    else clearTimeout(en.target._t)
+  }), { threshold: 0.5 })
+  $$('article.post[data-pid]').forEach(el => { if (!el._obs) { el._obs = 1; viewObs.observe(el) } })
+}
+function flushViews() { const ids = [...viewQueue]; viewQueue.clear(); api.view(ids).catch(() => {}) }
+
 function composerHTML(groupId) {
   const g = groupId ? S.groups.find(x => x.id === groupId) : null
   const canPost = !g ? (isStaff() || setting('learner_home_posts')) : (isAdmin() || (g.my_status === 'active' && (g.posting === 'members' || g.my_role === 'admin')))
   if (!canPost) return ''
+  const b = (type, e, l) => `<button data-a="compose" data-type="${type}" data-group="${groupId || ''}">${fluent(e, 'emj')}<span class="lbl">${l}</span></button>`
   return `<div class="card composer"><div class="top">${avatar(S.me, 40)}<div class="fake" data-a="compose" data-group="${groupId || ''}">${g ? 'Write something to the group…' : `What's on your mind, ${esc(firstName(S.me))}?`}</div></div>
-    <div class="acts"><button data-a="compose" data-type="photo" data-group="${groupId || ''}"><span class="c-photo">${icon('image')}</span><span class="lbl">Photo</span></button>
-    <button data-a="compose" data-type="shoutout" data-group="${groupId || ''}"><span class="c-shout">${icon('star')}</span><span class="lbl">Shout-out</span></button>
-    <button data-a="compose" data-type="event" data-group="${groupId || ''}"><span class="c-event">${icon('calendar')}</span><span class="lbl">Event</span></button>
-    <button data-a="compose" data-type="poll" data-group="${groupId || ''}"><span class="c-poll">${icon('poll')}</span><span class="lbl">Poll</span></button>
-    ${isStaff() ? `<button data-a="compose" data-type="announcement" data-group="${groupId || ''}"><span class="c-ann">${icon('megaphone')}</span><span class="lbl">Announce</span></button>` : ''}</div></div>`
+    <div class="acts">${b('photo', '📸', 'Photo')}${b('shoutout', '🏆', 'Shout-out')}${b('event', '📅', 'Event')}${b('poll', '📊', 'Poll')}${b('question', '❓', 'Question')}${isStaff() ? b('announcement', '📣', 'Announce') : ''}</div></div>`
 }
 
 // ------------------------------------------------------------------ pages
 async function pageHome(main) {
-  main.innerHTML = `<div class="feed">${composerHTML()}<div id="pinned"></div><div id="feed" style="display:flex;flex-direction:column;gap:16px"></div></div>`
+  main.innerHTML = `<div class="feed"><div id="onb"></div>${composerHTML()}<div id="pinned"></div><div id="feed" style="display:flex;flex-direction:column;gap:16px"></div></div>`
+  getStartedCard().then(h => { const o = $('#onb'); if (o) o.innerHTML = h })
   const pinned = (await api.feed({ pinned: true, limit: 5, home: myGroups().map(g => g.id) })).filter(p => !p.require_ack || !p.acks.includes(S.me.id) || Date.now() - new Date(p.created_at) < 14 * 864e5)
   const pinIds = new Set(pinned.map(p => p.id))
   $('#pinned').innerHTML = pinned.map(postHTML).join('')
@@ -396,7 +429,7 @@ async function pageRecognition(main) {
       <button class="btn" style="margin-top:18px;background:#f0fffe;color:var(--teal)" data-a="compose" data-type="shoutout">${icon('star')} Give a shout-out</button></div>
     <div class="card"><div class="card-h"><h3>Most recognised</h3></div><div class="card-b" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px">
       ${top.map((t, i) => `<a class="leader" href="#/u/${t.p.id}"><span class="rank">${i + 1}</span>${avatar(t.p, 32)}<span class="n">${esc(t.p.full_name)}</span><span class="c">${t.n}</span></a>`).join('') || '<span class="muted">No shout-outs yet.</span>'}</div>
-      <div class="card-b chips">${BADGES.map(b => `<span class="chip">${b.e} ${b.l} · ${badgeCount[b.k] || 0}</span>`).join('')}</div></div>
+      <div class="card-b chips">${BADGES.map(b => `<span class="chip">${fluent(b.e, 'emj')} ${b.l} · ${badgeCount[b.k] || 0}</span>`).join('')}</div></div>
     <div id="feed" style="display:flex;flex-direction:column;gap:16px">${list.map(postHTML).join('')}</div></div>`
 }
 async function pageGroups(main) {
@@ -481,13 +514,14 @@ async function pageNotifications(main) {
   const list = await api.notifications()
   main.innerHTML = `<div class="feed"><div class="card"><div class="panel-like" style="padding:8px"><div class="card-h" style="padding:10px"><h3 style="font-size:20px;font-weight:300">Notifications</h3><button class="btn btn-sm btn-ghost" data-a="readAll">Mark all read</button></div>${notifList(list)}</div></div></div>`
 }
-const NOTIF_ICON = { comment: ['comment', '#235a7a'], reply: ['comment', '#235a7a'], reaction: ['like', '#0f5560'], shoutout: ['star', '#b7791f'], announcement: ['megaphone', '#072b31'], join_request: ['groups', '#3b4a6b'], join_approved: ['groups', '#2d6a4f'], group_added: ['groups', '#2d6a4f'], signup: ['people', '#7a3e48'], approved: ['check', '#2d6a4f'] }
+const NOTIF_ICON = { mention: ['chat', '#235a7a'], best_answer: ['check', '#2d6a4f'], comment_reaction: ['like', '#0f5560'], comment: ['comment', '#235a7a'], reply: ['comment', '#235a7a'], reaction: ['like', '#0f5560'], shoutout: ['star', '#b7791f'], announcement: ['megaphone', '#072b31'], join_request: ['groups', '#3b4a6b'], join_approved: ['groups', '#2d6a4f'], group_added: ['groups', '#2d6a4f'], signup: ['people', '#7a3e48'], approved: ['check', '#2d6a4f'] }
 function notifList(list) {
   if (!list.length) return `<div class="empty">${icon('bell')}<h3>You are all caught up</h3></div>`
   return list.map(n => {
     const [ic, col] = NOTIF_ICON[n.type] || ['bell', '#072b31']
     const href = n.post_id ? `#/post/${n.post_id}` : n.type === 'signup' ? '#/admin/people' : n.group_id ? `#/g/${n.group_id}${n.type === 'join_request' ? '/members' : ''}` : '#/'
-    return `<a class="n-item ${n.read_at ? '' : 'unread'}" href="${href}" data-a="openNotif" data-id="${n.id}"><span class="av-wrap">${avatar(n.actor, 48)}<span class="badge-ico" style="background:${col}">${icon(ic)}</span></span>
+    const badge = n.emoji ? `<span class="badge-ico emo">${fluent(rx(n.emoji).e, 'emj')}</span>` : n.type === 'shoutout' ? `<span class="badge-ico emo">${fluent('🏆', 'emj')}</span>` : n.type === 'announcement' ? `<span class="badge-ico emo">${fluent('📣', 'emj')}</span>` : `<span class="badge-ico" style="background:${col}">${icon(ic)}</span>`
+    return `<a class="n-item ${n.read_at ? '' : 'unread'}" href="${href}" data-a="openNotif" data-id="${n.id}"><span class="av-wrap">${avatar(n.actor, 48)}${badge}</span>
       <span class="t"><b>${esc(n.actor?.full_name || 'CHT Connect')}</b> ${esc(n.text || '')}<span class="tm">${ago(n.created_at)}</span></span></a>`
   }).join('')
 }
@@ -507,13 +541,13 @@ async function pageChats(main) {
   const chats = await api.chats()
   const other = (c) => c.is_group ? { full_name: c.name || 'Group chat', id: c.id } : (c.members || []).find(m => m.id !== S.me.id) || { full_name: 'Just you' }
   main.innerHTML = `<div class="card chat-wrap ${S.chatId ? 'has-chat' : ''}"><div class="chat-list"><div class="hd"><h2>Chats</h2><button class="icon-btn" data-a="newChat" aria-label="New message">${icon('edit')}</button></div>
-    <div class="items">${chats.map(c => { const o = other(c); return `<a class="chat-item ${c.id === S.chatId ? 'active' : ''} ${c.unread ? 'unread' : ''}" href="#/chats/${c.id}">${avatar(o, 48)}<span class="t"><b>${esc(o.full_name)}</b><span>${c.last_sender === S.me.id ? 'You: ' : ''}${esc(c.last_body || 'Say hello 👋')}</span></span>${c.unread ? `<span class="dot">${c.unread}</span>` : `<span class="small faint">${c.last_message_at ? ago(c.last_message_at) : ''}</span>`}</a>` }).join('') || '<div class="empty small">No conversations yet.<br><button class="btn btn-primary btn-sm" style="margin-top:10px" data-a="newChat">Start one</button></div>'}</div></div>
+    <div class="items">${chats.map(c => { const o = other(c); return `<a class="chat-item ${c.id === S.chatId ? 'active' : ''} ${c.unread ? 'unread' : ''}" href="#/chats/${c.id}">${avatar(o, 48)}<span class="t"><b>${esc(o.full_name)}</b><span>${c.last_sender === S.me.id ? 'You: ' : ''}${linkify(plain(c.last_body || 'Say hello 👋'))}</span></span>${c.unread ? `<span class="dot">${c.unread}</span>` : `<span class="small faint">${c.last_message_at ? ago(c.last_message_at) : ''}</span>`}</a>` }).join('') || '<div class="empty small">No conversations yet.<br><button class="btn btn-primary btn-sm" style="margin-top:10px" data-a="newChat">Start one</button></div>'}</div></div>
     <div class="chat-pane" id="pane">${S.chatId ? '' : `<div class="empty" style="margin:auto">${icon('chat')}<h3>Your messages</h3><p>Pick a conversation or start a new one.</p></div>`}</div></div>`
   if (!S.chatId) return
   const c = chats.find(x => x.id === S.chatId); if (!c) { $('#pane').innerHTML = '<div class="empty">Conversation not found.</div>'; return }
   const o = other(c)
   $('#pane').innerHTML = `<div class="hd"><a href="#/chats" class="icon-btn back-btn" aria-label="Back">${icon('chevronL')}</a><a href="#/u/${o.id}">${avatar(o, 40)}</a><div style="flex:1"><a href="#/u/${o.id}" style="font-weight:700">${esc(o.full_name)}</a><div class="small muted">${esc(subline(o))}</div></div></div>
-    <div class="msgs" id="msgs"></div><form class="ft" id="msgForm"><textarea rows="1" placeholder="Write a message…" maxlength="4000" required></textarea><button class="btn btn-primary" aria-label="Send">${icon('send')}</button></form>`
+    <div class="msgs" id="msgs"></div><form class="ft" id="msgForm"><button type="button" class="icon-btn" data-a="emojiIn" aria-label="Insert emoji">${icon('smile')}</button><textarea rows="1" placeholder="Write a message…" maxlength="4000" required></textarea><button class="btn btn-primary" aria-label="Send">${icon('send')}</button></form>`
   const ta = $('#msgForm textarea')
   ta.oninput = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 140) + 'px' }
   ta.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#msgForm').requestSubmit() } }
@@ -527,7 +561,7 @@ async function renderMessages() {
   const list = await api.messages(S.chatId)
   let lastDay = ''
   box.innerHTML = list.map(m => { const d = fmtDate(m.created_at); const sep = d !== lastDay ? `<div class="day-sep">${d === fmtDate(new Date()) ? 'Today' : d}</div>` : ''; lastDay = d
-    return `${sep}<div class="msg ${m.sender_id === S.me.id ? 'me' : ''}"><div class="b">${linkify(m.body)}</div><div class="tm">${fmtTime(m.created_at)}</div></div>` }).join('') || '<div class="empty small">No messages yet. Say hello 👋</div>'
+    const j = onlyEmoji(m.body); return `${sep}<div class="msg ${m.sender_id === S.me.id ? 'me' : ''} ${j ? 'jumbo' : ''}"><div class="b">${linkify(m.body, { jumbo: j })}</div><div class="tm">${fmtTime(m.created_at)}</div></div>` }).join('') || '<div class="empty small">No messages yet. Say hello 👋</div>'
   box.scrollTop = box.scrollHeight
 }
 
@@ -583,21 +617,21 @@ function openComposer({ type = 'update', groupId = '', to = '' } = {}) {
   const writable = S.groups.filter(g => g.my_status === 'active' && (g.posting === 'members' || g.my_role === 'admin' || isAdmin()))
   const homeOk = isStaff() || setting('learner_home_posts')
   if (!groupId && !homeOk && writable[0]) groupId = writable[0].id
-  const types = [['update', 'comment', 'Post'], ['shoutout', 'star', 'Shout-out'], ['event', 'calendar', 'Event'], ['poll', 'poll', 'Poll'], ['question', 'question', 'Question']]
-  if (isStaff()) types.push(['announcement', 'megaphone', 'Announcement'])
+  const types = [['update', '✍️', 'Post'], ['shoutout', '🏆', 'Shout-out'], ['event', '📅', 'Event'], ['poll', '📊', 'Poll'], ['question', '❓', 'Question']]
+  if (isStaff()) types.push(['announcement', '📣', 'Announcement'])
   const o = modal(`<div class="hd"><span style="width:38px"></span><h2>Create post</h2><button class="icon-btn" data-close aria-label="Close">${icon('x')}</button></div>
     <div class="bd"><div class="compose-who">${avatar(S.me, 48)}<div><b>${esc(S.me.full_name)}</b><div class="sel">
       <select id="cGroup" aria-label="Post to">${homeOk ? `<option value="">Home feed</option>` : ''}${writable.map(g => `<option value="${g.id}" ${g.id === groupId ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select>
       ${isStaff() ? `<select id="cAud" aria-label="Audience"><option value="everyone">Everyone</option><option value="staff">Staff only</option></select>` : ''}</div></div></div>
-      <div class="type-tabs">${types.map(([k, i, l]) => `<button type="button" data-t="${k}" class="${k === st.type ? 'on' : ''}">${icon(i)}${l}</button>`).join('')}</div>
+      <div class="type-tabs">${types.map(([k, i, l]) => `<button type="button" data-t="${k}" class="${k === st.type ? 'on' : ''}">${fluent(i, 'emj')}${l}</button>`).join('')}</div>
       <div id="cFields"></div><div class="thumbs" id="cThumbs"></div></div>
-    <div class="ft"><label class="btn btn-ghost" style="margin-right:auto">${icon('image')} Photos<input type="file" id="cFile" accept="image/*" multiple hidden></label><button class="btn btn-primary" id="cPost">Post</button></div>`, 'lg')
+    <div class="ft"><label class="btn btn-ghost">${fluent('📸', 'emj')} Photos<input type="file" id="cFile" accept="image/*" multiple hidden></label><button type="button" class="btn btn-ghost" id="cEmoji">${fluent('😊', 'emj')} Emoji</button><span class="small muted" style="margin-right:auto">Type @ to mention, # for a topic</span><button class="btn btn-primary" id="cPost">Post</button></div>`, 'lg')
   const fields = () => {
     const f = $('#cFields', o)
     if (st.type === 'shoutout') {
       f.innerHTML = `<div class="field"><label>Who are you recognising?</label><div id="pp"></div></div>
-        <div class="field"><label>Badge</label><div class="badges">${BADGES.map(b => `<button type="button" data-b="${b.k}" class="${st.badge === b.k ? 'on' : ''}"><span class="e">${b.e}</span>${b.l}</button>`).join('')}</div></div>
-        <div class="field"><label>What did they do?</label><textarea class="textarea" id="cBody" rows="3" placeholder="Tell everyone why they deserve it"></textarea></div>`
+        <div class="field"><label>Badge</label><div class="badges">${BADGES.map(b => `<button type="button" data-b="${b.k}" class="${st.badge === b.k ? 'on' : ''}"><span class="e">${fluent(b.e, 'emj')}</span>${b.l}</button>`).join('')}</div></div>
+        <div class="field"><label>What did they do?</label><textarea class="textarea mentionable" id="cBody" rows="3" placeholder="Tell everyone why they deserve it"></textarea></div>`
       personPicker($('#pp', f), st.shoutTo, (p) => st.shoutTo = p)
       $$('[data-b]', f).forEach(b => b.onclick = () => { st.badge = b.dataset.b; $$('[data-b]', f).forEach(x => x.classList.toggle('on', x === b)) })
     } else if (st.type === 'event') {
@@ -605,27 +639,28 @@ function openComposer({ type = 'update', groupId = '', to = '' } = {}) {
       f.innerHTML = `<div class="field"><label>Event name</label><input class="input" id="cTitle" placeholder="e.g. Graduation drinks"></div>
         <div class="row"><div class="field"><label>Date</label><input class="input" type="date" id="cDate" value="${dv}"></div><div class="field"><label>Starts</label><input class="input" type="time" id="cStart" value="10:00"></div><div class="field"><label>Ends</label><input class="input" type="time" id="cEnd" value="11:00"></div></div>
         <div class="field"><label>Where</label><input class="input" id="cLoc" placeholder="Room, address or Teams"></div>
-        <div class="field"><label>Details</label><textarea class="textarea" id="cBody" rows="3"></textarea></div>`
+        <div class="field"><label>Details</label><textarea class="textarea mentionable" id="cBody" rows="3"></textarea></div>`
     } else if (st.type === 'poll') {
       f.innerHTML = `<div class="field"><label>Question</label><input class="input" id="cBody" placeholder="Ask something"></div><div class="field"><label>Options</label><div id="opts"></div><button type="button" class="btn btn-ghost btn-sm" id="addOpt" style="align-self:flex-start;margin-top:6px">${icon('plus')} Add option</button></div>`
       const draw = () => { $('#opts', f).innerHTML = st.pollOptions.map((v, i) => `<input class="input" style="margin-bottom:8px" data-o="${i}" value="${esc(v)}" placeholder="Option ${i + 1}">`).join(''); $$('[data-o]', f).forEach(inp => inp.oninput = () => st.pollOptions[inp.dataset.o] = inp.value) }
       draw(); $('#addOpt', f).onclick = () => { if (st.pollOptions.length < 8) { st.pollOptions.push(''); draw() } }
     } else {
       f.innerHTML = `${st.type === 'announcement' ? `<label class="check" style="margin-bottom:10px"><input type="checkbox" id="cAck" checked> Ask everyone to confirm they have read it</label><label class="check" style="margin-bottom:12px"><input type="checkbox" id="cPin" checked> Pin to the top</label>` : ''}
-        <textarea class="compose-text" id="cBody" placeholder="${st.type === 'question' ? 'What would you like to ask?' : st.type === 'announcement' ? 'Write your announcement' : `What's on your mind, ${esc(firstName(S.me))}?`}"></textarea>`
+        <textarea class="compose-text mentionable" id="cBody" placeholder="${st.type === 'question' ? 'What would you like to ask?' : st.type === 'announcement' ? 'Write your announcement' : `What's on your mind, ${esc(firstName(S.me))}?`}"></textarea>`
     }
     setTimeout(() => ($('#cTitle', o) || $('#cBody', o))?.focus(), 20)
   }
   const thumbs = () => { $('#cThumbs', o).innerHTML = st.media.map((u, i) => `<div class="th"><img src="${esc(u)}" alt=""><button type="button" data-rm="${i}" aria-label="Remove">${icon('x')}</button></div>`).join(''); $$('[data-rm]', o).forEach(b => b.onclick = () => { st.media.splice(+b.dataset.rm, 1); thumbs() }) }
   $$('.type-tabs button', o).forEach(b => b.onclick = () => { st.type = b.dataset.t; $$('.type-tabs button', o).forEach(x => x.classList.toggle('on', x === b)); fields() })
   $('[data-close]', o).onclick = closeModal
+  $('#cEmoji', o).onclick = (e) => { const t = $('#cBody', o) || $('#cTitle', o); if (t) openEmojiPicker(e.currentTarget, (em) => insertAtCursor(t, em)) }
   $('#cFile', o).onchange = async (e) => {
     const files = [...e.target.files].slice(0, 10 - st.media.length); $('#cPost', o).disabled = true
     for (const f of files) { if (f.size > 10 * 1048576) { toast(f.name + ' is over 10 MB', true); continue } const u = await safe(() => api.upload(f)); if (u) st.media.push(u); thumbs() }
     $('#cPost', o).disabled = false; e.target.value = ''
   }
   $('#cPost', o).onclick = async () => {
-    const body = ($('#cBody', o)?.value || '').trim()
+    const body = encodeMentions($('#cBody', o), ($('#cBody', o)?.value || '').trim())
     const rec = { type: st.type, body, media: st.media, group_id: $('#cGroup', o).value || null, audience: $('#cAud', o)?.value || 'everyone' }
     if (st.type === 'shoutout') { if (!st.shoutTo) return toast('Pick who you are recognising', true); if (!body) return toast('Add a few words about what they did', true); rec.shoutout_to = st.shoutTo.id; rec.badge = st.badge }
     if (st.type === 'event') {
@@ -714,8 +749,26 @@ function openProfileEditor() {
 // ------------------------------------------------------------------ actions
 const A = {
   compose: (el) => openComposer({ type: el.dataset.type || 'update', groupId: el.dataset.group || (S.route.page === 'g' ? S.route.id : ''), to: el.dataset.to }),
-  async like(el) { const p = S.posts.get(el.dataset.id); const mine = p.reactions.find(r => r.user_id === S.me.id); await safe(() => api.react(p.id, mine ? null : 'like')); refreshPost(p.id) },
-  async react(el) { closeFloating(); await safe(() => api.react(el.dataset.id, el.dataset.t)); refreshPost(el.dataset.id) },
+  async like(el) { if (S.longPressed) { S.longPressed = false; return } const p = S.posts.get(el.dataset.id); const mine = p.reactions.find(r => r.user_id === S.me.id); popEmoji(el, mine ? null : '👍'); await safe(() => api.react(p.id, mine ? null : 'like')); refreshPost(p.id) },
+  async react(el) {
+    closeFloating(); document.activeElement?.blur?.(); $$('.rx-wrap.open').forEach(w => w.classList.remove('open')); popEmoji(el, rx(el.dataset.t).e)
+    if (el.dataset.kind === 'comment') { await safe(() => api.reactComment(el.dataset.id, el.dataset.t)); loadComments(el.dataset.post) }
+    else { await safe(() => api.react(el.dataset.id, el.dataset.t)); refreshPost(el.dataset.id) }
+  },
+  async reactC(el) {
+    if (S.longPressed) { S.longPressed = false; return }
+    const box = $('#c-' + el.dataset.id); const on = el.classList.contains('on')
+    if (!on) popEmoji(el, '👍')
+    await safe(() => api.reactComment(el.dataset.id, on ? null : 'like')); loadComments(el.dataset.post)
+  },
+  rxMore(el) {
+    el.blur(); el.closest('.rx-wrap')?.classList.remove('open')
+    const m = menuAt(el, `<div class="rx-grid">${REACTIONS.map(r => `<button data-a="react" data-kind="${el.dataset.kind}" data-id="${el.dataset.id}" data-post="${el.dataset.post || ''}" data-t="${r.k}" title="${r.l}" aria-label="${r.l}">${fluent(r.e, 'emj')}</button>`).join('')}</div><div class="rx-grid-l">Hover for the name, tap to react</div>`)
+    m.classList.add('rx-menu')
+    m.addEventListener('mouseover', (e) => { const b = e.target.closest('[data-t]'); if (b) m.querySelector('.rx-grid-l').textContent = b.title })
+  },
+  async best(el) { await safe(() => api.markBest(el.dataset.id, el.dataset.c || null), el.dataset.c ? 'Marked as best answer' : 'Best answer removed'); refreshPost(el.dataset.id) },
+  emojiIn(el) { const inp = el.closest('.box, .ft, .modal')?.querySelector('input, textarea'); if (inp) openEmojiPicker(el, (e) => insertAtCursor(inp, e)) },
   async toggleComments(el) { const id = el.dataset.id; const box = $('#cm-' + id); if (S.openComments.has(id) && box && !box.classList.contains('hidden')) { S.openComments.delete(id); box.classList.add('hidden'); return } S.openComments.add(id); await loadComments(id); $('#cm-' + id + ' .c-input:last-child input')?.focus() },
   reply(el) { const holder = $('#rp-' + el.dataset.c); holder.innerHTML = commentInput(el.dataset.id, el.dataset.c, `Reply to ${el.dataset.n}…`); holder.querySelector('input').focus() },
   async delComment(el) { if (!confirm('Delete this comment?')) return; await safe(() => api.deleteComment(el.dataset.c)); refreshPost(el.dataset.id) },
@@ -728,8 +781,13 @@ const A = {
     $('[data-close]', o).onclick = closeModal
   },
   async reactors(el) {
-    const l = await api.reactors(el.dataset.id)
-    const o = modal(`<div class="hd"><span style="width:38px"></span><h2>Reactions</h2><button class="icon-btn" data-close>${icon('x')}</button></div><div class="bd w-list" style="max-height:60vh;overflow:auto">${l.map(r => `<a class="w-item" href="#/u/${r.user?.id}">${avatar(r.user, 36)}<span class="t"><b>${esc(r.user?.full_name)}</b><span>${esc(subline(r.user))}</span></span><span style="font-size:20px">${REACTIONS.find(x => x.k === r.type)?.e || ''}</span></a>`).join('')}</div>`)
+    const l = el.dataset.kind === 'comment' ? await api.commentReactors(el.dataset.id) : await api.reactors(el.dataset.id)
+    const counts = {}; l.forEach(r => { const k = rx(r.type).k; counts[k] = (counts[k] || 0) + 1 })
+    const tabs = [['all', `All ${l.length}`], ...Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, `${fluent(rx(k).e, 'emj')} ${n}`])]
+    const o = modal(`<div class="hd"><div class="rx-tabs">${tabs.map(([k, h], i) => `<button data-k="${k}" class="${i ? '' : 'on'}">${h}</button>`).join('')}</div><button class="icon-btn" data-close>${icon('x')}</button></div><div class="bd w-list" id="rxl" style="max-height:60vh;overflow:auto"></div>`)
+    const draw = (k) => { $('#rxl', o).innerHTML = l.filter(r => k === 'all' || rx(r.type).k === k).map(r => `<a class="w-item" href="#/u/${r.user?.id}"><span class="av-wrap">${avatar(r.user, 40)}<span class="rx-mini">${fluent(rx(r.type).e, 'emj')}</span></span><span class="t"><b>${esc(r.user?.full_name)}</b><span>${esc(subline(r.user))}</span></span></a>`).join('') }
+    draw('all')
+    $$('.rx-tabs button', o).forEach(b => b.onclick = () => { $$('.rx-tabs button', o).forEach(x => x.classList.toggle('on', x === b)); draw(b.dataset.k) })
     $('[data-close]', o).onclick = closeModal
   },
   async vote(el) { await safe(() => api.vote(el.dataset.id, +el.dataset.i)); refreshPost(el.dataset.id) },
@@ -792,13 +850,17 @@ const A = {
     personPicker($('#pp', o), null, async (p) => { if (!p) return; const id = await safe(() => api.startChat(p.id)); closeModal(); if (id) go('#/chats/' + id) })
   },
   editProfile: () => openProfileEditor(),
+  async hideOnboard() { await safe(() => api.updateProfile({ onboarded_at: new Date().toISOString() })); S.me.onboarded_at = new Date().toISOString(); $('#onb') && ($('#onb').innerHTML = '') },
+  tour: () => openTour(),
+  obShow(el) { $$('.ob-step.done').forEach(x => x.classList.toggle('hidden')); el.lastChild.textContent = el.lastChild.textContent.endsWith('show') ? el.lastChild.textContent.replace('show', 'hide') : el.lastChild.textContent.replace('hide', 'show') },
   meMenu(el) {
     const m = menuAt(el, `<a class="me" href="#/u/${S.me.id}">${avatar(S.me, 48)}<span><b>${esc(S.me.full_name)}</b><span class="small muted">See your profile</span></span></a><div class="sep"></div>
       <button data-m="edit">${icon('edit')}Edit profile</button><a href="#/saved">${icon('bookmark')}Saved</a>${isAdmin() ? `<a href="#/admin">${icon('shield')}Admin centre</a>` : ''}
-      <button data-m="guide">${icon('book')}Community guidelines</button><div class="sep"></div><button data-m="out">${icon('logout')}Sign out</button>`)
+      <button data-m="guide">${icon('book')}Community guidelines</button><button data-m="tour">${icon('info')}Take the tour</button><a href="#/guides">${icon('book')}Help and guides</a><div class="sep"></div><button data-m="out">${icon('logout')}Sign out</button>`)
     m.onclick = async (e) => { const b = e.target.closest('[data-m],a'); if (!b) return; closeFloating()
       if (b.dataset.m === 'edit') openProfileEditor()
       if (b.dataset.m === 'guide') A.guidelines(null, { preventDefault() {} })
+      if (b.dataset.m === 'tour') openTour()
       if (b.dataset.m === 'out') { await api.signOut(); S.me = null; location.hash = '#/'; renderAuth() } }
   },
   async notifPanel(el) {
@@ -842,10 +904,147 @@ document.addEventListener('submit', async (e) => {
   const f = e.target.closest('.c-input'); if (!f) return
   e.preventDefault(); const inp = f.querySelector('input'); const v = inp.value.trim(); if (!v) return
   inp.disabled = true
-  await safe(() => api.addComment(f.dataset.post, v, f.dataset.parent || null))
+  await safe(() => api.addComment(f.dataset.post, encodeMentions(inp, v), f.dataset.parent || null))
   S.openComments.add(f.dataset.post); refreshPost(f.dataset.post)
 })
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeFloating(); closeModal(); $('.lightbox')?.remove() } })
+
+
+// ------------------------------------------------------------------ reactions: fly-up, long press
+function popEmoji(el, e) {
+  if (!e) return
+  const r = el.getBoundingClientRect(); const f = document.createElement('div'); f.className = 'rx-fly'; f.innerHTML = fluent(e, 'emj')
+  f.style.left = (r.left + r.width / 2 - 18) + 'px'; f.style.top = (r.top - 10) + 'px'; document.body.appendChild(f); setTimeout(() => f.remove(), 900)
+}
+let pressTimer = null
+document.addEventListener('pointerdown', (e) => {
+  const b = e.target.closest('.rx-btn, .rx-wrap.mini > button'); if (!b) { if (!e.target.closest('.rx-pick')) $$('.rx-wrap.open').forEach(w => w.classList.remove('open')); return }
+  pressTimer = setTimeout(() => { S.longPressed = true; $$('.rx-wrap.open').forEach(w => w.classList.remove('open')); b.closest('.rx-wrap').classList.add('open'); navigator.vibrate?.(15) }, 420)
+})
+;['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => document.addEventListener(ev, () => clearTimeout(pressTimer), true))
+document.addEventListener('contextmenu', (e) => { if (e.target.closest('.rx-btn, .rx-wrap.mini')) e.preventDefault() })
+
+// ------------------------------------------------------------------ @mentions
+let mentionPop = null
+function closeMention() { mentionPop?.remove(); mentionPop = null }
+document.addEventListener('input', async (e) => {
+  const el = e.target; if (!el.matches?.('.mentionable')) return
+  const before = el.value.slice(0, el.selectionStart)
+  const m = before.match(/(^|\s)@([A-Za-z'][\w'-]{0,30}(?: [A-Za-z'-]{0,20})?)$/)
+  if (!m) return closeMention()
+  const q = m[2]; const ppl = (await api.people({ q })).filter(p => p.id !== S.me.id).slice(0, 6)
+  closeMention(); if (!ppl.length) return
+  mentionPop = document.createElement('div'); mentionPop.className = 'mention-pop'
+  mentionPop.innerHTML = ppl.map((p, i) => `<button type="button" data-id="${p.id}" class="${i ? '' : 'on'}">${avatar(p, 32)}<span><b>${esc(p.full_name)}</b><br><span class="small muted">${esc(subline(p))}</span></span></button>`).join('')
+  document.body.appendChild(mentionPop)
+  const r = el.getBoundingClientRect(); mentionPop.style.left = r.left + 'px'; mentionPop.style.top = (r.bottom + 4 + (el.tagName === 'TEXTAREA' ? -Math.max(0, r.height - 60) : 0)) + 'px'; mentionPop.style.width = Math.min(320, r.width) + 'px'
+  mentionPop.querySelectorAll('button').forEach(b => b.onmousedown = (ev) => {
+    ev.preventDefault(); const p = ppl.find(x => x.id === b.dataset.id)
+    const start = el.selectionStart - q.length - 1
+    el.value = el.value.slice(0, start) + '@' + p.full_name + ' ' + el.value.slice(el.selectionStart)
+    el._mentions = { ...(el._mentions || {}), [p.full_name]: p.id }
+    el.selectionStart = el.selectionEnd = start + p.full_name.length + 2; el.focus(); closeMention()
+  })
+})
+document.addEventListener('keydown', (e) => {
+  if (!mentionPop) return
+  const items = [...mentionPop.querySelectorAll('button')]; const i = items.findIndex(b => b.classList.contains('on'))
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[i]?.classList.remove('on'); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].classList.add('on') }
+  if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); items[i]?.dispatchEvent(new MouseEvent('mousedown')) }
+  if (e.key === 'Escape') closeMention()
+}, true)
+document.addEventListener('focusout', (e) => { if (e.target.matches?.('.mentionable')) setTimeout(closeMention, 150) })
+function encodeMentions(el, text) {
+  const map = el?._mentions || {}
+  Object.keys(map).sort((a, b) => b.length - a.length).forEach(n => { text = text.split('@' + n).join(`@[${n}](${map[n]})`) })
+  return text
+}
+
+// ------------------------------------------------------------------ onboarding (Workplace new user guide style)
+function onboardingSteps(act) {
+  const groups = myGroups()
+  return [
+    { e: '📸', t: 'Add a profile photo', d: 'Help people put a face to your name.', done: !!S.me.avatar_url, a: 'editProfile', b: 'Add photo' },
+    { e: '🙋', t: 'Fill in your profile', d: S.me.role === 'learner' ? 'Add your course and a line about you.' : 'Add your role, team and a line about you.', done: !!((S.me.role === 'learner' ? S.me.course : S.me.job_title) && S.me.bio), a: 'editProfile', b: 'Edit profile' },
+    { e: '👥', t: S.me.role === 'learner' ? 'Join your course group' : 'Join your team and course groups', d: 'Groups are where the conversations happen.', done: groups.some(g => ['class', 'team'].includes(g.kind) && g.auto_join !== 'everyone' && g.auto_join !== 'learners'), href: '#/groups', b: 'Browse groups' },
+    { e: '📣', t: 'Read the welcome announcement', d: 'Tap "I have read this" so we know it reached you.', done: act.acks > 0, href: '#/', b: 'Find it' },
+    { e: '😍', t: 'React to a post', d: 'Hold the Like button to pick from 30 reactions.', done: act.reactions > 0, href: '#/', b: 'Go to feed' },
+    { e: '👋', t: 'Say hello', d: 'Introduce yourself in CHT Community or comment on a post.', done: act.posts + act.comments > 0, a: 'compose', b: 'Write a post' },
+    { e: '🏆', t: 'Give your first shout-out', d: 'Recognise someone who made your day.', done: act.shoutouts > 0, a: 'compose', type: 'shoutout', b: 'Give a shout-out' },
+  ]
+}
+async function getStartedCard() {
+  if (S.me.onboarded_at) return ''
+  const act = await api.activity().catch(() => ({ posts: 0, comments: 0, reactions: 0, shoutouts: 0, acks: 0 }))
+  const steps = onboardingSteps(act); const done = steps.filter(s => s.done).length
+  if (done === steps.length) { api.updateProfile({ onboarded_at: new Date().toISOString() }).catch(() => {}); return '' }
+  const pc = Math.round(done / steps.length * 100)
+  return `<div class="card onboard"><div class="ob-h"><div class="ob-ring" style="--p:${pc}"><span>${done}/${steps.length}</span></div><div style="flex:1"><h3>Get started with CHT Connect</h3><p>${done ? 'Nice work. A few more steps and you are all set.' : 'Seven quick steps to set yourself up.'}</p></div>
+    <button class="icon-btn" data-a="hideOnboard" aria-label="Hide" title="Hide">${icon('x')}</button></div>
+    <div class="ob-list">${[...steps.filter(s => !s.done), ...steps.filter(s => s.done)].map((s, i) => `<div class="ob-step ${s.done ? 'done hidden' : ''}"><span class="ob-e">${fluent(s.e, 'emj')}</span><span class="t"><b>${s.t}</b><span>${s.d}</span></span>
+      ${s.done ? `<span class="ob-tick">${icon('check')}</span>` : s.href ? `<a class="btn btn-sm btn-outline" href="${s.href}">${s.b}</a>` : `<button class="btn btn-sm btn-outline" data-a="${s.a}" ${s.type ? `data-type="${s.type}"` : ''}>${s.b}</button>`}</div>`).join('')}</div>
+    <div class="ob-f">${done ? `<button data-a="obShow" style="color:var(--teal-3);font-weight:600;margin-right:16px">${icon('check', 'style="width:14px;height:14px;vertical-align:-2px"')} ${done} done, show</button>` : ''}<a href="#/guides">${fluent('📚', 'emj')} Read the CHT Connect guide</a></div></div>`
+}
+const TOUR = [
+  { e: ['👋', '😊', '🎉'], t: 'Welcome to CHT Connect', d: 'Our place for news, shout-outs and conversation. Staff and learners, all in one spot.' },
+  { e: ['👥', '🧑‍🍳', '🍸'], t: 'Groups are the building blocks', d: 'Join the group for your course or team. That is where your trainers and classmates post, share and ask questions.' },
+  { e: ['🏆', '🌟', '🚀'], t: 'Celebrate each other', d: 'Give a shout-out when someone goes above and beyond. They will get a badge and everyone gets to see it.' },
+  { e: ['👍', '❤️', '😂', '🎉', '🙏', '😢'], t: 'React, comment and chat', d: 'Hold the Like button for 30 reactions, use the emoji button anywhere you type, and @mention people to bring them in.' },
+]
+function openTour() {
+  let i = 0
+  const o = modal(`<div class="tour"><div class="tour-art"></div><div class="tour-b"><h2></h2><p></p><div class="tour-dots"></div>
+    <div class="tour-f"><button class="btn btn-ghost" id="tSkip">Skip</button><span style="flex:1"></span><button class="btn btn-ghost" id="tBack">Back</button><button class="btn btn-primary" id="tNext">Next</button></div></div></div>`, 'tour-modal')
+  const draw = () => {
+    const s = TOUR[i]
+    $('.tour-art', o).innerHTML = `<div class="tour-emojis n${s.e.length}">${s.e.map((e, j) => `<span style="animation-delay:${j * 90}ms">${fluent(e, 'emj')}</span>`).join('')}</div>`
+    $('h2', o).textContent = s.t; $('p', o).textContent = s.d
+    $('.tour-dots', o).innerHTML = TOUR.map((_, j) => `<i class="${j === i ? 'on' : ''}"></i>`).join('')
+    $('#tBack', o).style.visibility = i ? 'visible' : 'hidden'; $('#tNext', o).textContent = i === TOUR.length - 1 ? 'Get started' : 'Next'
+  }
+  const done = () => { try { localStorage.setItem('cht-connect-tour-' + S.me.id, '1') } catch { } closeModal() }
+  $('#tNext', o).onclick = () => { if (i < TOUR.length - 1) { i++; draw() } else done() }
+  $('#tBack', o).onclick = () => { if (i) { i--; draw() } }
+  $('#tSkip', o).onclick = done
+  draw()
+}
+
+// ------------------------------------------------------------------ guides (Workplace resource centre style)
+const GUIDES = [
+  { id: 'new', e: '🧭', t: 'New user guide', d: 'Six steps to get set up and start using CHT Connect.', steps: [
+    ['🔑', 'Activate your account', 'Sign up with your CHT email (staff) or the email you enrolled with (learners). Confirm the email we send, then sign in. Learner accounts are approved by the CHT team, usually within one business day.'],
+    ['🙋', 'Set up your profile', 'Add a photo, your role or course, your campus and a line about you. It helps people find the right person to ask.'],
+    ['👥', 'Join your groups', 'You are added to CHT Announcements and CHT Community automatically. Then join the group for your course or team. Search first before creating a new group.'],
+    ['✍️', 'Post, react and comment', 'Use the composer at the top of Home or inside a group. Hold Like for 30 reactions, tap the smiley to add emoji, type @ to mention someone and # to tag a topic.'],
+    ['💬', 'Chat', 'Message staff directly from their profile or the Chats page. Learners can message CHT staff, and talk with classmates in their course group.'],
+    ['🔔', 'Stay on top of notifications', 'The bell shows comments, reactions, mentions, shout-outs and announcements. Announcements that need a read receipt stay pinned until you confirm them.'],
+  ] },
+  { id: 'admin', e: '🛠️', t: 'Group admin guide', d: 'Run a group people want to be part of.', steps: [
+    ['🏷️', 'Set it up properly', 'Give the group a clear name, a one line description, a colour and a cover photo. Choose open, closed or secret, and whether everyone or only admins can post.'],
+    ['📌', 'Pin what matters', 'Pin the welcome post, timetables or key links so they sit at the top of the group.'],
+    ['✅', 'Approve requests quickly', 'Closed groups send join requests to the Members tab. Approve or decline within a day so people are not left waiting.'],
+    ['❓', 'Use questions', 'Encourage learners to post as a Question. Mark the best answer so the next person can find it.'],
+    ['🛡️', 'Keep it safe', 'Remove posts that break the community guidelines and report anything serious to an admin.'],
+  ] },
+  { id: 'staff', e: '📣', t: 'Staff guide to great posts', d: 'Announcements, shout-outs and posts that land.', steps: [
+    ['📣', 'Announcements', 'Use an announcement for must-read news. Ask for a read receipt when you need to know it reached everyone, then check Who has seen it.'],
+    ['🏆', 'Shout-outs', 'Recognise staff and learners often and be specific about what they did. Pick the badge that fits.'],
+    ['📅', 'Events', 'Create an event for graduations, training and catch-ups so people can RSVP.'],
+    ['📊', 'Polls', 'Use a quick poll to get a decision or a read on the room.'],
+    ['🔒', 'Staff only', 'Choose Staff only in the audience menu for anything learners should not see, or post in Staff Lounge.'],
+  ] },
+]
+async function pageGuides(main) {
+  const g = GUIDES.find(x => x.id === S.route.id)
+  if (!g) {
+    main.innerHTML = `<div class="feed"><div class="guide-hero"><div class="lab"><span class="bar"></span>Resource centre</div><h1>Get the most out of CHT Connect</h1><p>Short guides for learners, staff and group admins.</p><div class="hero-emojis">${['🧭', '👥', '🏆', '💬'].map(e => fluent(e, 'emj')).join('')}</div></div>
+      <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr))">${GUIDES.map(x => `<a class="card guide-card-l" href="#/guides/${x.id}">${fluent(x.e, 'emj')}<h4>${x.t}</h4><p>${x.d}</p><span class="go">Read guide ${icon('chevronL', 'style="transform:rotate(180deg);width:14px;height:14px"')}</span></a>`).join('')}</div></div>`
+    return
+  }
+  main.innerHTML = `<div class="feed"><a href="#/guides" class="small" style="color:var(--teal-3);font-weight:600">${icon('chevronL', 'style="width:14px;height:14px;vertical-align:-2px"')} All guides</a>
+    <div class="guide-hero sm">${fluent(g.e, 'emj big')}<div><h1>${g.t}</h1><p>${g.d}</p></div></div>
+    ${g.steps.map((s, i) => `<div class="card guide-step"><span class="num">${i + 1}</span><span class="ge">${fluent(s[0], 'emj')}</span><div><h3>${s[1]}</h3><p>${s[2]}</p></div></div>`).join('')}</div>`
+}
 
 // ------------------------------------------------------------------ boot
 async function loadGroups() { S.groups = await api.groups().catch(() => []) }
@@ -866,13 +1065,15 @@ async function boot() {
   try { S.me = await api.session() } catch (e) { console.error(e); S.me = null }
   if (!S.me) return route()
   if (S.me.status !== 'active') return route()
-  ;[S.settings] = await Promise.all([api.settings().catch(() => ({})), loadGroups()])
+  ;[S.settings] = await Promise.all([api.settings().catch(() => ({})), loadGroups(), loadEmoji()])
   await refreshCounts()
   api.live({
     onNotification: (n) => { refreshCounts(); if (n.type === 'shoutout') toast('You got a shout-out! 🎉') },
     onMessage: (m) => { if (S.route.page === 'chats' && m.chat_id === S.chatId) { renderMessages(); api.readChat(m.chat_id) } else refreshCounts(); if (S.route.page === 'chats' && !S.route.id) route() },
   })
   route()
+  let seen = false; try { seen = !!localStorage.getItem('cht-connect-tour-' + S.me.id) } catch { }
+  if (!S.me.onboarded_at && !seen && !new URLSearchParams(location.search).has('notour')) setTimeout(openTour, 600)
 }
 window.addEventListener('hashchange', route)
 api.onAuth((ev) => { if (ev === 'PASSWORD_RECOVERY') { location.hash = '#/reset'; renderReset() } else if (ev === 'SIGNED_IN' && !S.me) boot() })

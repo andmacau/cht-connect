@@ -1139,3 +1139,17 @@ a.mention:hover,a.tag:hover{text-decoration:underline!important}
 @media (max-width:420px){ .topbar .search{display:none} }
 .gtile svg{width:20px !important;height:20px !important}
 .gtile.lg svg{width:44px !important;height:44px !important}
+/* badge picker: even, compact chips */
+.cp-badges{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.cp-badges button{justify-content:flex-start;gap:8px;padding:8px 12px 8px 8px;border-radius:12px;font-size:13px;font-weight:600;white-space:nowrap;min-width:0;line-height:1.2;cursor:pointer}
+.cp-badges button svg{flex:0 0 28px;width:28px;height:28px;padding:6px;box-sizing:border-box;border-radius:50%;background:var(--bg);color:var(--teal);stroke-width:1.8}
+.cp-badges button span{overflow:hidden;text-overflow:ellipsis}
+.cp-badges button:hover{border-color:var(--teal)}
+.cp-badges button.on{border-color:var(--teal);background:var(--teal);color:#f0fffe}
+.cp-badges button.on svg{background:var(--mint);color:var(--teal)}
+@media (max-width:640px){ .cp-badges{grid-template-columns:repeat(2,minmax(0,1fr))} }
+.shout .badge svg{width:16px;height:16px;flex:0 0 16px}
+.shout .medal .disc svg{width:26px;height:26px}
+.chip svg,.badge-chip svg{flex:0 0 auto}
+.cp-badges{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cp-badges button{padding:6px 12px 6px 6px}

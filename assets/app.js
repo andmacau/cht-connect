@@ -799,7 +799,7 @@ function openComposer({ type = 'update', groupId = '', to = '' } = {}) {
       pick(); tags()
     } else if (t === 'shoutout') {
       panel.innerHTML = card(`<div class="fld"><label>Who are you recognising?</label><div id="pp"></div></div>
-        <div class="cp-badges">${BADGES.map(b => `<button type="button" data-b="${b.k}" class="${st.badge === b.k ? 'on' : ''}">${icon(b.i)}${b.l}</button>`).join('')}</div>`)
+        <div class="cp-badges">${BADGES.map(b => `<button type="button" data-b="${b.k}" class="${st.badge === b.k ? 'on' : ''}">${icon(b.i)}<span>${b.l}</span></button>`).join('')}</div>`)
       personPicker($('#pp', o), st.shoutTo, (p) => { st.shoutTo = p; sync() })
       $$('[data-b]', o).forEach(b => b.onclick = () => { st.badge = b.dataset.b; $$('[data-b]', o).forEach(x => x.classList.toggle('on', x === b)) })
     } else if (t === 'event') {

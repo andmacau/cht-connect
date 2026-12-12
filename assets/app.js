@@ -1456,12 +1456,13 @@ async function refreshCounts() {
     document.title = (S.notifUnread + S.chatUnread ? `(${S.notifUnread + S.chatUnread}) ` : '') + 'CHT Connect'
   }
 }
+const withTimeout = (p, ms, label) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(label + ' took too long')), ms))])
 async function boot() {
   S.openComments.clear(); S.posts.clear()
-  try { S.me = await api.session() } catch (e) { console.error(e); S.me = null }
+  try { S.me = await withTimeout(api.session(), 12000, 'Signing in') } catch (e) { console.error(e); if (/too long/.test(e.message)) return window.__chtFail && window.__chtFail(e.message + '. Check your internet connection, then reload.'); S.me = null }
   if (!S.me) return route()
   if (S.me.status !== 'active') return route()
-  ;[S.settings] = await Promise.all([api.settings().catch(() => ({})), loadGroups(), loadEmoji()])
+  ;[S.settings] = await withTimeout(Promise.all([api.settings().catch(() => ({})), loadGroups(), loadEmoji()]), 15000, 'Loading your groups').catch(e => { window.__chtFail && window.__chtFail(e.message); throw e })
   if (!new URLSearchParams(location.search).get('theme')) applyTheme(myTheme() || S.settings.theme || 'teal')
   await Promise.all([refreshCounts(), refreshUnseen()])
   api.live({
@@ -1483,5 +1484,6 @@ async function boot() {
 }
 window.addEventListener('popstate', route)
 upgradeOldLink()
+window.__chtStarted = true
 api.onAuth((ev) => { if (ev === 'PASSWORD_RECOVERY') { history.replaceState({}, '', '/reset'); renderReset() } else if (ev === 'SIGNED_IN' && !S.me) boot() })
 boot()

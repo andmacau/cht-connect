@@ -34,7 +34,8 @@ function err(e) { if (e) throw new Error(e.message || String(e)) }
 // ---------------------------------------------------------------------
 function supabaseApi() {
   const sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+    // Simple in-tab lock: the default browser lock can hang forever after another tab or a crash
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, lock: async (_name, _timeout, fn) => await fn() },
   })
   let uid = null
   let channel = null

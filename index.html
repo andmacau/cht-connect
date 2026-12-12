@@ -9,14 +9,28 @@
 <link rel="icon" href="https://cht.edu.au/wp-content/uploads/2022/04/cht_logomark_webb.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@300;400;600;700&family=Playfair+Display:ital@1&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/assets/styles.css?v=1.5.0">
-<link rel="stylesheet" href="/assets/themes.css?v=1.5.0">
+<link rel="stylesheet" href="/assets/styles.css?v=1.5.1">
+<link rel="stylesheet" href="/assets/themes.css?v=1.5.1">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="/assets/config.js?v=1.5.0"></script>
+<script src="/assets/config.js?v=1.5.1"></script>
 <script>try{var t=new URLSearchParams(location.search).get('theme')||localStorage.getItem('cht-connect-theme');if(t&&t!=='teal')document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body>
-<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;color:#6b7d82;font-family:sans-serif">Loading CHT Connect…</div>
-<script type="module" src="/assets/app.js?v=1.5.0"></script>
+<div id="boot" style="min-height:100vh;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;color:#6b7d82;font-family:sans-serif;padding:24px;text-align:center">Loading CHT Connect…</div>
+<script>
+// Safety net: if the app cannot start, say why instead of sitting on Loading
+window.__chtErrors = [];
+window.__chtFail = function (msg) {
+  var b = document.getElementById('boot'); if (!b) return;
+  b.innerHTML = '<b style="color:#13262a;font-size:18px">CHT Connect could not start</b><span style="max-width:520px">' + String(msg).replace(/[<>&]/g, '') + '</span>' +
+    '<span style="display:flex;gap:8px"><button onclick="location.reload()" style="height:36px;padding:0 16px;border-radius:999px;border:0;background:#072b31;color:#fff;font-weight:600;cursor:pointer">Try again</button>' +
+    '<button onclick="try{Object.keys(localStorage).filter(function(k){return k.indexOf(\'sb-\')===0}).forEach(function(k){localStorage.removeItem(k)})}catch(e){};location.reload()" style="height:36px;padding:0 16px;border-radius:999px;border:1px solid #cfd8d9;background:#fff;cursor:pointer">Sign out and reload</button></span>' +
+    '<span style="font-size:12px;color:#97a6aa">' + navigator.userAgent.replace(/[<>&]/g, '') + '</span>';
+};
+window.addEventListener('error', function (e) { window.__chtErrors.push((e.message || 'Error') + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : '')); if (!window.__chtStarted) window.__chtFail(window.__chtErrors.join(' | ')) }, true);
+window.addEventListener('unhandledrejection', function (e) { var m = (e.reason && (e.reason.message || e.reason)) || 'Unknown error'; window.__chtErrors.push(String(m)); });
+setTimeout(function () { if (document.getElementById('boot')) window.__chtFail(window.__chtErrors.length ? window.__chtErrors.join(' | ') : (window.supabase ? 'The app took too long to start.' : 'A script did not load (cdn.jsdelivr.net may be blocked by your network, VPN or an extension).')); }, 20000);
+</script>
+<script type="module" src="/assets/app.js?v=1.5.1"></script>
 </body>
 </html>

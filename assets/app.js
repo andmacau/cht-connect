@@ -1,6 +1,7 @@
 // CHT Connect v1.0 : app
 import { icon } from './icons.js'
 import { createApi } from './data.js'
+import { LiveHost, LiveViewer } from './live.js'
 import { fluent, emojify, onlyEmoji, REACTIONS, rx, openEmojiPicker, insertAtCursor, loadEmoji } from './emoji.js'
 
 const CFG = window.CHT_CONNECT_CONFIG || {}
@@ -26,8 +27,8 @@ const S = { me: null, settings: {}, groups: [], notifUnread: 0, chatUnread: 0, p
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const linkify = (s, opts) => emojify(esc(s)
   .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>')
-  .replace(/@\[([^\]]+)\]\(([\w-]+)\)/g, '<a class="mention" href="#/u/$2">@$1</a>')
-  .replace(/(^|[\s(])#([A-Za-z][\w-]{1,40})/g, '$1<a class="tag" href="#/search?q=%23$2">#$2</a>'), opts)
+  .replace(/@\[([^\]]+)\]\(([\w-]+)\)/g, '<a class="mention" href="/people/$2">@$1</a>')
+  .replace(/(^|[\s(])#([A-Za-z][\w-]{1,40})/g, '$1<a class="tag" href="/search?q=%23$2">#$2</a>'), opts)
 const plain = (s) => String(s || '').replace(/@\[([^\]]+)\]\([\w-]+\)/g, '@$1')
 const initials = (n) => (n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase()
 const colourFor = (id) => { let h = 0; for (const c of String(id || '')) h = (h * 31 + c.charCodeAt(0)) >>> 0; return AV_COLOURS[h % AV_COLOURS.length] }
@@ -82,16 +83,31 @@ function menuAt(el, html) {
 }
 
 // ------------------------------------------------------------------ routing
+const slug = (n) => String(n || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+const gh = (g) => g ? `/groups/${slug(g.name) || g.id}` : '/groups'
+const findGroup = (x) => S.groups.find(g => g.id === x || slug(g.name) === x)
+const ALIAS = { groups: 'g', people: 'u', posts: 'post' }
 function parseRoute() {
-  const h = location.hash.replace(/^#\/?/, '')
-  const [path, qs] = h.split('?')
-  const parts = path.split('/').filter(Boolean)
-  return { page: parts[0] || 'home', id: parts[1], tab: parts[2], q: new URLSearchParams(qs || '') }
+  const parts = location.pathname.split('/').filter(Boolean).map(decodeURIComponent)
+  let page = parts[0] || 'home', id = parts[1], tab = parts[2]
+  if (ALIAS[page] && id) { page = ALIAS[page]; if (page === 'g') id = findGroup(id)?.id || id }
+  return { page, id, tab, q: new URLSearchParams(location.search) }
 }
-const go = (h) => { if (location.hash === h) route(); else location.hash = h }
-
+const STICKY = ['demo', 'notour', 'theme']
+function withSticky(path) {
+  const cur = new URLSearchParams(location.search); const u = new URL(path, location.origin)
+  STICKY.forEach(k => { if (cur.has(k) && !u.searchParams.has(k)) u.searchParams.set(k, cur.get(k)) })
+  return u.pathname + (u.search || '')
+}
+const go = (path) => { const to = withSticky(path); if (location.pathname + location.search !== to) history.pushState({}, '', to); route() }
+function upgradeOldLink() {
+  const h = location.hash
+  if (!h.startsWith('#/')) return
+  const m = h.slice(1).replace(/^\/g\//, '/groups/').replace(/^\/u\//, '/people/').replace(/^\/post\//, '/posts/')
+  history.replaceState({}, '', withSticky(m))
+}
 async function route() {
-  closeFloating(); closeModal()
+  closeFloating(); closeModal(); stopViewers()
   S.route = parseRoute()
   if (S.route.page === 'reset') return renderReset()
   if (!S.me) return renderAuth()
@@ -156,7 +172,7 @@ function renderReset() {
   document.body.innerHTML = `<div class="pending-wrap"><div class="card"><h2 style="font-weight:300;margin-top:0">Set a new password</h2>
     <form id="f"><div class="field"><input class="input" type="password" name="p" minlength="8" required placeholder="New password" autofocus></div>
     <button class="btn btn-primary btn-block">Save password</button></form></div></div>`
-  $('#f').onsubmit = async (e) => { e.preventDefault(); await safe(() => api.setPassword(new FormData(e.target).get('p')), 'Password updated'); location.hash = '#/'; boot() }
+  $('#f').onsubmit = async (e) => { e.preventDefault(); await safe(() => api.setPassword(new FormData(e.target).get('p')), 'Password updated'); go('/'); boot() }
 }
 function renderPending() {
   const s = S.me.status
@@ -172,8 +188,8 @@ function renderPending() {
 function renderShell() {
   const r = S.route
   const nav = [
-    ['home', '#/', 'home', 'Home'], ['groups', '#/groups', 'groups', 'Groups'], ['people', '#/people', 'people', 'People'],
-    ['events', '#/events', 'calendar', 'Events'], ['chats', '#/chats', 'chat', 'Chats'],
+    ['home', '/', 'home', 'Home'], ['groups', '/groups', 'groups', 'Groups'], ['people', '/people', 'people', 'People'],
+    ['events', '/events', 'calendar', 'Events'], ['chats', '/chats', 'chat', 'Chats'],
   ]
   const act = (k) => (r.page === k || (k === 'groups' && r.page === 'g') || (k === 'people' && r.page === 'u')) ? 'active' : ''
   const wide = ['chats', 'admin', 'g', 'u', 'groups', 'people'].includes(r.page)
@@ -181,15 +197,15 @@ function renderShell() {
     document.body.innerHTML = `<header class="topbar" id="top"></header><div id="app"></div><nav class="bottom-nav" id="bnav"></nav>`
   }
   $('#top').innerHTML = `
-    <a class="brand" href="#/"><img src="${LOGO}" alt="CHT"><span class="word">Connect</span></a>
-    <nav class="topnav">${nav.map(([k, h, i, l]) => `<a href="${h}" class="${act(k)}" title="${l}" aria-label="${l}">${icon(i)}${k === 'chats' && S.chatUnread ? `<span class="dot">${S.chatUnread}</span>` : ''}</a>`).join('')}</nav>
+    <a class="brand" href="/"><img src="${LOGO}" alt="CHT"><span class="word">Connect</span></a>
+    <nav class="topnav">${nav.map(([k, h, i, l]) => `<a href="${h}" class="${act(k)}" title="${l}" aria-label="${l}">${icon(i)}${k === 'chats' && S.chatUnread ? `<span class="dot">${S.chatUnread}</span>` : ''}${k === 'home' && homeUnseen() ? `<span class="dot new">${homeUnseen() > 99 ? '99+' : homeUnseen()}</span>` : ''}</a>`).join('')}</nav>
     <div class="topright">
       <form class="search" id="searchForm" role="search">${icon('search')}<input id="q" placeholder="Search CHT Connect" value="${esc(r.page === 'search' ? r.q.get('q') || '' : '')}"></form>
       <button class="icon-btn" data-a="notifPanel" aria-label="Notifications">${icon('bell')}${S.notifUnread ? `<span class="dot">${S.notifUnread > 99 ? '99+' : S.notifUnread}</span>` : ''}</button>
       <button class="me-btn" data-a="meMenu" aria-label="Your account">${avatar(S.me, 36)}</button>
     </div>`
-  $('#searchForm').onsubmit = (e) => { e.preventDefault(); const q = $('#q').value.trim(); if (q) go('#/search?q=' + encodeURIComponent(q)) }
-  $('#bnav').innerHTML = [['home', '#/', 'home', 'Home'], ['groups', '#/groups', 'groups', 'Groups'], ['chats', '#/chats', 'chat', 'Chats'], ['notifications', '#/notifications', 'bell', 'Alerts'], ['people', '#/people', 'people', 'People']]
+  $('#searchForm').onsubmit = (e) => { e.preventDefault(); const q = $('#q').value.trim(); if (q) go('/search?q=' + encodeURIComponent(q)) }
+  $('#bnav').innerHTML = [['home', '/', 'home', 'Home'], ['groups', '/groups', 'groups', 'Groups'], ['chats', '/chats', 'chat', 'Chats'], ['notifications', '/notifications', 'bell', 'Alerts'], ['people', '/people', 'people', 'People']]
     .map(([k, h, i, l]) => `<a href="${h}" class="${act(k)}">${icon(i)}${l}${k === 'chats' && S.chatUnread ? `<span class="dot">${S.chatUnread}</span>` : ''}${k === 'notifications' && S.notifUnread ? `<span class="dot">${S.notifUnread}</span>` : ''}</a>`).join('')
   $('#app').innerHTML = `<div class="shell ${wide ? 'wide' : ''}">
     <aside class="left" id="left">${leftNav()}</aside>
@@ -207,20 +223,19 @@ function leftNav() {
   const item = (k, h, i, l, extra = '') => `<a href="${h}" class="${r.page === k ? 'active' : ''}"><span class="ico">${icon(i)}</span>${l}${extra}</a>`
   const gs = myGroups()
   return `<nav class="nav">
-    <a href="#/u/${S.me.id}" class="${r.page === 'u' && r.id === S.me.id ? 'active' : ''}">${avatar(S.me, 36)}<span>${esc(S.me.full_name)}</span></a>
-    ${item('home', '#/', 'home', 'Home')}
-    ${item('notifications', '#/notifications', 'bell', 'Notifications', S.notifUnread ? `<span class="dot count">${S.notifUnread}</span>` : '')}
-    ${item('chats', '#/chats', 'chat', 'Chats', S.chatUnread ? `<span class="dot count">${S.chatUnread}</span>` : '')}
-    ${item('groups', '#/groups', 'groups', 'Groups')}
-    ${item('people', '#/people', 'people', 'People')}
-    ${item('events', '#/events', 'calendar', 'Events')}
-    ${item('videos', '#/videos', 'video', 'Videos and live')}
-    ${item('recognition', '#/recognition', 'award', 'Recognition')}
-    ${item('saved', '#/saved', 'bookmark', 'Saved')}
-    ${item('guides', '#/guides', 'book', 'Guides')}
-    ${isAdmin() ? item('admin', '#/admin', 'shield', 'Admin centre') : ''}
+    ${item('home', '/', 'home', 'Home')}
+    ${item('notifications', '/notifications', 'bell', 'Notifications', S.notifUnread ? `<span class="dot count">${S.notifUnread}</span>` : '')}
+    ${item('chats', '/chats', 'chat', 'Chats', S.chatUnread ? `<span class="dot count">${S.chatUnread}</span>` : '')}
+    ${item('groups', '/groups', 'groups', 'Groups')}
+    ${item('people', '/people', 'people', 'People')}
+    ${item('events', '/events', 'calendar', 'Events')}
+    ${item('videos', '/videos', 'video', 'Videos and live')}
+    ${item('recognition', '/recognition', 'award', 'Recognition')}
+    ${item('saved', '/saved', 'bookmark', 'Saved')}
+    ${item('guides', '/guides', 'book', 'Guides')}
+    ${isAdmin() ? item('admin', '/admin', 'shield', 'Admin centre') : ''}
     <div class="nav-title">Your groups ${isStaff() || setting('learner_create_groups') ? '<a href="#" data-a="newGroup">+ Create</a>' : ''}</div>
-    ${gs.map(g => `<a href="#/g/${g.id}" class="${r.page === 'g' && r.id === g.id ? 'active' : ''}"><span class="gtile" style="background:${esc(g.colour || '#072b31')}">${esc(initials(g.name))}</span><span>${esc(g.name)}</span></a>`).join('') || '<div class="foot">You have not joined any groups yet.</div>'}
+    ${gs.map(g => { const n = unseenFor(g.id); return `<a href="${gh(g)}" class="${r.page === 'g' && r.id === g.id ? 'active' : ''} ${n ? 'has-new' : ''}"><span class="gtile" style="background:${esc(g.colour || '#072b31')}">${esc(initials(g.name))}</span><span>${esc(g.name)}</span>${n ? `<span class="new-count">${n > 9 ? '9+' : n}</span>` : ''}</a>` }).sort((a, b) => b.includes('has-new') - a.includes('has-new')).join('') || '<div class="foot">You have not joined any groups yet.</div>'}
   </nav>
   <div class="foot">Complete Hospitality Training · RTO 3722<br><a href="#" data-a="guidelines">Community guidelines</a> · <a href="mailto:info@cht.edu.au">Help</a></div>`
 }
@@ -231,20 +246,20 @@ async function renderRight() {
     <button class="btn btn-sm" style="margin-top:12px;background:rgba(240,255,254,.12);color:#f0fffe" data-a="guidelines">Read in full</button></div>`
   const [events, rec, people] = await Promise.all([api.events().catch(() => []), api.recognition(30).catch(() => []), api.people().catch(() => [])])
   if (!$('#rEvents')) return
-  $('#rEvents').innerHTML = `<div class="card-h"><h3>Upcoming events</h3><a href="#/events">See all</a></div><div class="card-b w-list">${
-    events.slice(0, 3).map(e => { const d = new Date(e.event_start); return `<a class="w-item" href="#/post/${e.id}"><span class="mini-date"><span class="m">${MONTHS[d.getMonth()]}</span><span class="d">${d.getDate()}</span></span><span class="t"><b>${esc(e.body.split('\n')[0])}</b><span>${DAYS[d.getDay()]} ${fmtTime(d)} · ${e.rsvps.filter(r => r.status === 'going').length} going</span></span></a>` }).join('')
+  $('#rEvents').innerHTML = `<div class="card-h"><h3>Upcoming events</h3><a href="/events">See all</a></div><div class="card-b w-list">${
+    events.slice(0, 3).map(e => { const d = new Date(e.event_start); return `<a class="w-item" href="/posts/${e.id}"><span class="mini-date"><span class="m">${MONTHS[d.getMonth()]}</span><span class="d">${d.getDate()}</span></span><span class="t"><b>${esc(e.body.split('\n')[0])}</b><span>${DAYS[d.getDay()]} ${fmtTime(d)} · ${e.rsvps.filter(r => r.status === 'going').length} going</span></span></a>` }).join('')
     || '<div class="muted small" style="padding:6px 8px">Nothing coming up.</div>'}</div>`
   const tally = {}; rec.forEach(p => { if (p.shoutee) { tally[p.shoutee.id] = tally[p.shoutee.id] || { p: p.shoutee, n: 0 }; tally[p.shoutee.id].n++ } })
   const top = Object.values(tally).sort((a, b) => b.n - a.n).slice(0, 5)
-  $('#rRecog').innerHTML = `<div class="card-h"><h3>Most recognised this month</h3><a href="#/recognition">Wall</a></div><div class="card-b">${
-    top.map((t, i) => `<a class="leader" href="#/u/${t.p.id}"><span class="rank">${i + 1}</span>${avatar(t.p, 32)}<span class="n">${esc(t.p.full_name)}</span><span class="c">${t.n}</span></a>`).join('')
+  $('#rRecog').innerHTML = `<div class="card-h"><h3>Most recognised this month</h3><a href="/recognition">Wall</a></div><div class="card-b">${
+    top.map((t, i) => `<a class="leader" href="/people/${t.p.id}"><span class="rank">${i + 1}</span>${avatar(t.p, 32)}<span class="n">${esc(t.p.full_name)}</span><span class="c">${t.n}</span></a>`).join('')
     || '<div class="muted small" style="padding:6px 8px">No shout-outs yet. Be the first.</div>'}
     <button class="btn btn-ghost btn-sm btn-block" style="margin-top:8px" data-a="compose" data-type="shoutout">${icon('star')} Give a shout-out</button></div>`
   const today = new Date(); const soon = people.filter(p => p.birthday).map(p => { const b = new Date(p.birthday); const n = new Date(today.getFullYear(), b.getMonth(), b.getDate()); if (n < new Date(today.toDateString())) n.setFullYear(n.getFullYear() + 1); return { p, n } }).filter(x => x.n - today < 8 * 864e5).sort((a, b) => a.n - b.n)
   const ann = people.filter(p => p.started_on && p.role !== 'learner').map(p => { const b = new Date(p.started_on); const n = new Date(today.getFullYear(), b.getMonth(), b.getDate()); return { p, n, y: today.getFullYear() - b.getFullYear() } }).filter(x => x.y > 0 && x.n >= new Date(today.toDateString()) && x.n - today < 8 * 864e5)
   $('#rBdays').innerHTML = `<div class="card-h"><h3>Celebrations</h3></div><div class="card-b w-list">${
-    [...soon.map(x => `<a class="w-item" href="#/u/${x.p.id}">${avatar(x.p, 32)}<span class="t"><b>${esc(x.p.full_name)}</b><span>Birthday ${x.n.toDateString() === today.toDateString() ? 'today' : DAYS[x.n.getDay()]}</span></span></a>`),
-      ...ann.map(x => `<a class="w-item" href="#/u/${x.p.id}">${avatar(x.p, 32)}<span class="t"><b>${esc(x.p.full_name)}</b><span>${x.y} year${x.y > 1 ? 's' : ''} at CHT · ${fmtDate(x.n)}</span></span></a>`)].join('')
+    [...soon.map(x => `<a class="w-item" href="/people/${x.p.id}">${avatar(x.p, 32)}<span class="t"><b>${esc(x.p.full_name)}</b><span>Birthday ${x.n.toDateString() === today.toDateString() ? 'today' : DAYS[x.n.getDay()]}</span></span></a>`),
+      ...ann.map(x => `<a class="w-item" href="/people/${x.p.id}">${avatar(x.p, 32)}<span class="t"><b>${esc(x.p.full_name)}</b><span>${x.y} year${x.y > 1 ? 's' : ''} at CHT · ${fmtDate(x.n)}</span></span></a>`)].join('')
     || `<div class="muted small" style="padding:6px 8px">No birthdays or work anniversaries this week.</div>`}</div>`
 }
 
@@ -263,13 +278,13 @@ function postHTML(p) {
   const a = p.author || {}
   const myRx = p.reactions.find(r => r.user_id === S.me.id)
   const rxDef = myRx ? rx(myRx.type) : null
-  const groupBit = p.group && S.route.page !== 'g' ? `<span class="arrow">▸</span><a href="#/g/${p.group.id}">${esc(p.group.name)}</a>` : ''
+  const groupBit = p.group && S.route.page !== 'g' ? `<span class="arrow">▸</span><a href="${gh(p.group)}">${esc(p.group.name)}</a>` : ''
   const aud = p.audience === 'staff' ? `${icon('lock')} Staff only` : (p.group ? (p.group.privacy === 'open' ? icon('globe') : icon('lock')) : `${icon('globe')} Everyone`)
   let special = ''
   if (p.type === 'shoutout' && p.shoutee) {
     const b = BADGES.find(x => x.k === p.badge) || BADGES[0]
     special = `<div class="shout"><div class="medal"><span class="disc">${fluent(b.e, 'emj')}</span><span class="rib"></span></div><div class="lab"><span class="bar"></span>Shout-out</div>
-      <a class="to" href="#/u/${p.shoutee.id}">${avatar(p.shoutee, 48)}<span><span class="n">For <b>${esc(p.shoutee.full_name)}</b></span><br><span class="r">${esc(subline(p.shoutee))}</span></span></a>
+      <a class="to" href="/people/${p.shoutee.id}">${avatar(p.shoutee, 48)}<span><span class="n">For <b>${esc(p.shoutee.full_name)}</b></span><br><span class="r">${esc(subline(p.shoutee))}</span></span></a>
       <div class="q">“${linkify(p.body)}”</div>
       <span class="badge">${fluent(b.e, 'emj')}${esc(b.l)}</span></div>`
   }
@@ -302,13 +317,13 @@ function postHTML(p) {
     ${acked ? '' : `<button class="btn btn-primary btn-sm" data-a="ack" data-id="${p.id}">${icon('check')} I have read this</button>`}
     ${isStaff() ? `<button class="btn btn-ghost btn-sm" data-a="ackList" data-id="${p.id}">${icon('eye')} Who</button>` : ''}</div>` : ''
   const right = [p.comment_count ? `<button data-a="toggleComments" data-id="${p.id}">${p.comment_count} comment${p.comment_count === 1 ? '' : 's'}</button>` : '', p.views ? `<span title="People who have seen this post">Seen by ${p.views}</span>` : ''].filter(Boolean).join('<span class="sep">·</span>')
-  return `<article class="card post type-${p.type} ${p.type === 'live' ? 'live-' + (p.live_status || 'live') : ''}" id="post-${p.id}" data-pid="${p.id}">
+  return `<article class="card post ${p.priority === 'important' ? 'is-imp' : ''} type-${p.type} ${p.type === 'live' ? 'live-' + (p.live_status || 'live') : ''}" id="post-${p.id}" data-pid="${p.id}">
     ${p.hidden ? '<div class="ann-band" style="background:var(--danger)">Hidden by an admin. Only you and admins can see this.</div>' : ''}
-    ${p.type === 'announcement' ? `<div class="ann-band"><span class="bar"></span>${icon('megaphone')} Announcement</div>` : ''}
+    ${p.priority === 'important' ? `<div class="ann-band imp">${icon('info')} Important${p.type === 'announcement' ? ' announcement' : ''}</div>` : p.type === 'announcement' ? `<div class="ann-band"><span class="bar"></span>${icon('megaphone')} Announcement</div>` : ''}
     ${p.pinned && p.type !== 'announcement' ? `<div class="pin-flag">${icon('pin')} Pinned</div>` : ''}
-    <div class="post-h"><a href="#/u/${a.id}">${avatar(a, 40)}</a>
-      <div class="who"><div class="name"><a href="#/u/${a.id}">${esc(a.full_name)}</a> ${roleTag(a)}${groupBit}</div>
-      <div class="meta"><a href="#/post/${p.id}">${ago(p.created_at)}</a>${p.edited_at ? ' · Edited' : ''} · ${aud}</div></div>
+    <div class="post-h"><a href="/people/${a.id}">${avatar(a, 40)}</a>
+      <div class="who"><div class="name"><a href="/people/${a.id}">${esc(a.full_name)}</a> ${roleTag(a)}${groupBit}</div>
+      <div class="meta">${S.newIds?.has(p.id) ? '<span class="new-badge">New</span>' : ''}<a href="/posts/${p.id}">${ago(p.created_at)}</a>${p.edited_at ? ' · Edited' : ''} · ${aud}</div></div>
       <button class="icon-btn" data-a="postMenu" data-id="${p.id}" aria-label="Post options">${icon('more')}</button></div>
     ${body}${special}${media}${ack}
     <div class="counts">${rxSummary(p.reactions, p.id, 'post')}<span class="r">${right}</span></div>
@@ -328,8 +343,8 @@ async function refreshPost(id) {
   observePosts()
   if (S.openComments.has(id)) loadComments(id)
 }
-async function loadComments(id) {
-  const box = $('#cm-' + id); if (!box) return
+async function loadComments(id, sel) {
+  const box = sel ? $(sel) : $('#cm-' + id); if (!box) return
   box.classList.remove('hidden')
   const post = S.posts.get(id) || {}
   const list = await api.comments(id)
@@ -343,7 +358,7 @@ async function loadComments(id) {
     const big = onlyEmoji(c.body)
     return `<div class="cmt ${best ? 'best' : ''}" id="c-${c.id}">${avatar(c.author, 32)}<div style="flex:1;min-width:0">
       ${best ? `<div class="best-flag">${icon('check')} Best answer</div>` : ''}
-      <div class="bub-wrap"><div class="bub ${big ? 'jumbo' : ''}" ${c.hidden ? 'style="opacity:.55"' : ''}><a class="n" href="#/u/${c.author?.id}">${esc(c.author?.full_name)}</a> ${roleTag(c.author)}<div class="t">${linkify(c.body, { jumbo: big })}</div></div>
+      <div class="bub-wrap"><div class="bub ${big ? 'jumbo' : ''}" ${c.hidden ? 'style="opacity:.55"' : ''}><a class="n" href="/people/${c.author?.id}">${esc(c.author?.full_name)}</a> ${roleTag(c.author)}<div class="t">${linkify(c.body, { jumbo: big })}</div></div>
         ${(c.reactions || []).length ? rxSummary(c.reactions, c.id, 'comment', id) : ''}</div>
       <div class="cm-meta"><span class="rx-wrap mini"><button class="${mine ? 'on' : ''}" data-a="reactC" data-id="${c.id}" data-post="${id}" ${mine ? `style="color:${rxColour(rx(mine.type).k)}"` : ''}>${mine ? rx(mine.type).l : 'Like'}</button>${rxBar(c.id, 'comment', id)}</span>
       ${!c.parent_id ? `<button data-a="reply" data-id="${id}" data-c="${c.id}" data-n="${esc(firstName(c.author))}">Reply</button>` : ''}
@@ -384,7 +399,7 @@ function observePosts() {
   }), { threshold: 0.5 })
   $$('article.post[data-pid]').forEach(el => { if (!el._obs) { el._obs = 1; viewObs.observe(el) } })
 }
-function flushViews() { const ids = [...viewQueue]; viewQueue.clear(); api.view(ids).catch(() => {}) }
+function flushViews() { const ids = [...viewQueue]; viewQueue.clear(); api.view(ids).then(() => setTimeout(refreshUnseen, 400)).catch(() => {}) }
 
 function composerHTML(groupId) {
   const g = groupId ? S.groups.find(x => x.id === groupId) : null
@@ -396,24 +411,54 @@ function composerHTML(groupId) {
 }
 
 // ------------------------------------------------------------------ pages
+const isImportant = (p) => p.author_id !== S.me.id && (p.priority === 'important' || (p.type === 'announcement' && p.require_ack)) && !(p.require_ack ? p.acks.includes(S.me.id) : S.seen?.has(p.id))
 async function pageHome(main) {
-  main.innerHTML = `<div class="feed"><div id="onb"></div>${composerHTML()}<div id="pinned"></div><div id="feed" style="display:flex;flex-direction:column;gap:16px"></div></div>`
+  const mode = S.route.q.get('feed') === 'latest' ? 'latest' : 'foryou'
+  main.innerHTML = `<div class="feed"><div id="topImp"></div>${composerHTML()}
+    <div class="feed-tabs"><a href="/" class="${mode === 'foryou' ? 'on' : ''}">For you</a><a href="/?feed=latest" class="${mode === 'latest' ? 'on' : ''}">Latest</a><span class="ft-note" id="ftNote"></span></div>
+    <div id="onb"></div><div id="feed" style="display:flex;flex-direction:column;gap:16px"></div></div>`
   getStartedCard().then(h => { const o = $('#onb'); if (o) o.innerHTML = h })
-  const pinned = (await api.feed({ pinned: true, limit: 5, home: myGroups().map(g => g.id) })).filter(p => !p.require_ack || !p.acks.includes(S.me.id) || Date.now() - new Date(p.created_at) < 14 * 864e5)
-  const pinIds = new Set(pinned.map(p => p.id))
-  $('#pinned').innerHTML = pinned.map(postHTML).join('')
-  pinned.forEach(p => { if (S.openComments.has(p.id)) loadComments(p.id) })
-  if (pinned.length) $('#pinned').style.cssText = 'display:flex;flex-direction:column;gap:16px'
+  const home = myGroups().map(g => g.id)
+  const [list, pinned] = await Promise.all([api.feed({ home, limit: 40 }), api.feed({ pinned: true, limit: 5, home })])
+  const all = [...pinned, ...list.filter(p => !pinned.some(x => x.id === p.id))]
+  S.seen = await api.seenIds(all.map(p => p.id))
+  S.newIds = new Set(all.filter(p => !S.seen.has(p.id) && p.author_id !== S.me.id).map(p => p.id))
   const feed = $('#feed')
-  await renderFeed(feed, { home: myGroups().map(g => g.id) }, { empty: `<div class="card empty">${icon('home')}<h3>Welcome to CHT Connect</h3><p>Join a few groups and posts will start showing up here.</p><a class="btn btn-primary" href="#/groups" style="margin-top:12px">Browse groups</a></div>` })
-  pinIds.forEach(id => $$(`#feed #post-${id}`).forEach(e => e.remove()))
+  if (!all.length) { feed.innerHTML = `<div class="card empty">${icon('home')}<h3>Welcome to CHT Connect</h3><p>Join a few groups and posts will start showing up here.</p><a class="btn btn-primary" href="/groups" style="margin-top:12px">Browse groups</a></div>`; return }
+  const imp = all.filter(isImportant).sort((a, b) => b.created_at.localeCompare(a.created_at))
+  $('#topImp').innerHTML = imp.length ? `<div class="imp-h">${icon('megaphone')} Important${imp.length > 1 ? ` · ${imp.length}` : ''}</div>` + imp.map(postHTML).join('') : ''
+  const rest = all.filter(p => !imp.includes(p))
+  const n = S.newIds.size
+  $('#ftNote').textContent = n ? `${n} new since you last looked` : 'You are up to date'
+  if (mode === 'latest') {
+    feed.innerHTML = rest.sort((a, b) => b.created_at.localeCompare(a.created_at)).map(postHTML).join('')
+  } else {
+    const live = rest.filter(p => p.type === 'live' && (p.live_status || 'live') === 'live')
+    const fresh = rest.filter(p => !live.includes(p) && S.newIds.has(p.id)).sort((a, b) => score(b) - score(a))
+    const older = rest.filter(p => !live.includes(p) && !fresh.includes(p)).sort((a, b) => b.created_at.localeCompare(a.created_at))
+    feed.innerHTML = [...live, ...fresh].map(postHTML).join('') +
+      `<div class="caught-up">${icon('check')}<div><b>You are all caught up</b><span>${fresh.length ? `You have seen the ${fresh.length + live.length} new post${fresh.length + live.length === 1 ? '' : 's'}.` : 'Nothing new since you last looked.'} Older posts are below.</span></div></div>` +
+      older.map(postHTML).join('')
+  }
+  all.forEach(p => { if (S.openComments.has(p.id)) loadComments(p.id) })
+  observePosts(); tickCountdowns()
+  const oldest = list[list.length - 1]
+  if (list.length === 40 && oldest) { feed.insertAdjacentHTML('afterend', `<button class="btn btn-ghost btn-block" id="more">Load more</button>`); $('#more').onclick = () => renderFeed(feed, { home, before: oldest.created_at }) }
+  S.pendingNew = 0; $('#newPill')?.remove()
+}
+// For you: newest first, nudged up by shout-outs, events, videos and engagement
+function score(p) {
+  const hrs = (Date.now() - new Date(p.created_at)) / 36e5
+  const boost = { shoutout: 6, event: 4, video: 3, poll: 3, question: 2, announcement: 8 }[p.type] || 0
+  const eng = Math.min(10, p.reactions.length + p.comment_count * 2)
+  return 100 - hrs * 2 + boost + eng
 }
 async function pagePost(main) {
   const p = await api.post(S.route.id)
   if (!p) { main.innerHTML = `<div class="feed"><div class="card empty">${icon('info')}<h3>Post not available</h3><p>It may have been deleted, or it is in a group you are not in.</p></div></div>`; return }
   S.openComments.add(p.id)
   if (p.type === 'live' && (p.live_status || 'live') === 'live') { $('#right')?.remove(); $('.shell')?.classList.add('wide'); main.classList.add('full') }
-  main.innerHTML = p.type === 'live' && (p.live_status || 'live') === 'live' ? `<div class="theatre">${postHTML(p)}</div>` : `<div class="feed">${postHTML(p)}</div>`; loadComments(p.id); tickCountdowns()
+  main.innerHTML = p.type === 'live' && (p.live_status || 'live') === 'live' ? `<div class="theatre">${postHTML(p)}</div>` : `<div class="feed">${postHTML(p)}</div>`; loadComments(p.id); tickCountdowns(); if (p.type === 'live' && p.live_source === 'app') setTimeout(() => watchLive(p.id), 50)
 }
 async function pageVideos(main) {
   const [live, vids] = await Promise.all([api.feed({ type: 'live', limit: 20 }), api.feed({ type: 'video', limit: 30 })])
@@ -421,7 +466,7 @@ async function pageVideos(main) {
   main.innerHTML = `<div class="feed"><div class="page-h"><div><h1>Videos and live</h1><p>Live sessions, replays and training videos from across CHT.</p></div>${isStaff() ? `<button class="btn btn-live" data-a="compose" data-type="live">${icon('live')} Go live</button>` : ''}<button class="btn btn-primary" data-a="compose" data-type="video">${icon('plus')} Share a video</button></div>
     ${now.length ? `<h3 class="sec-h"><span class="live-dot"></span>Live now</h3>${now.map(postHTML).join('')}` : ''}
     ${soon.length ? `<h3 class="sec-h">Coming up</h3>${soon.map(postHTML).join('')}` : ''}
-    <h3 class="sec-h">Videos</h3><div class="vgrid">${[...vids, ...past].sort((a, b) => b.created_at.localeCompare(a.created_at)).map(p => { const v = parseVideo(p.link_url); return `<a class="card vcard" href="#/post/${p.id}"><div class="vthumb">${v?.thumb ? `<img src="${esc(v.thumb)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="play">${icon('play')}</span>${p.type === 'live' ? '<span class="live-pill replay sm">Replay</span>' : ''}</div><div class="vbody"><b>${esc(p.body.split('\n')[0])}</b><span>${esc(p.author?.full_name)}${p.group ? ' · ' + esc(p.group.name) : ''} · ${ago(p.created_at)}</span></div></a>` }).join('') || '<div class="muted">No videos yet.</div>'}</div></div>`
+    <h3 class="sec-h">Videos</h3><div class="vgrid">${[...vids, ...past].sort((a, b) => b.created_at.localeCompare(a.created_at)).map(p => { const v = parseVideo(p.link_url); return `<a class="card vcard" href="/posts/${p.id}"><div class="vthumb">${v?.thumb ? `<img src="${esc(v.thumb)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="play">${icon('play')}</span>${p.type === 'live' ? '<span class="live-pill replay sm">Replay</span>' : ''}</div><div class="vbody"><b>${esc(p.body.split('\n')[0])}</b><span>${esc(p.author?.full_name)}${p.group ? ' · ' + esc(p.group.name) : ''} · ${ago(p.created_at)}</span></div></a>` }).join('') || '<div class="muted">No videos yet.</div>'}</div></div>`
   tickCountdowns()
 }
 async function pageSaved(main) {
@@ -445,7 +490,7 @@ async function pageRecognition(main) {
       <div style="font-family:var(--serif);font-style:italic;font-size:17px;opacity:.85">Staff and learners, big wins and small ones.</div>
       <button class="btn" style="margin-top:18px;background:#f0fffe;color:var(--teal)" data-a="compose" data-type="shoutout">${icon('star')} Give a shout-out</button></div>
     <div class="card"><div class="card-h"><h3>Most recognised</h3></div><div class="card-b" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px">
-      ${top.map((t, i) => `<a class="leader" href="#/u/${t.p.id}"><span class="rank">${i + 1}</span>${avatar(t.p, 32)}<span class="n">${esc(t.p.full_name)}</span><span class="c">${t.n}</span></a>`).join('') || '<span class="muted">No shout-outs yet.</span>'}</div>
+      ${top.map((t, i) => `<a class="leader" href="/people/${t.p.id}"><span class="rank">${i + 1}</span>${avatar(t.p, 32)}<span class="n">${esc(t.p.full_name)}</span><span class="c">${t.n}</span></a>`).join('') || '<span class="muted">No shout-outs yet.</span>'}</div>
       <div class="card-b chips">${BADGES.map(b => `<span class="chip">${fluent(b.e, 'emj')} ${b.l} · ${badgeCount[b.k] || 0}</span>`).join('')}</div></div>
     <div id="feed" style="display:flex;flex-direction:column;gap:16px">${list.map(postHTML).join('')}</div></div>`
 }
@@ -453,13 +498,13 @@ async function pageGroups(main) {
   S.groups = await api.groups()
   const tab = S.route.q.get('tab') || 'all'
   const filt = { all: () => true, mine: g => g.my_status === 'active', class: g => g.kind === 'class', team: g => g.kind === 'team' || g.audience === 'staff' }
-  const card = (g) => `<a class="card g-card" href="#/g/${g.id}"><div class="cv" style="background:${esc(g.colour || '#072b31')}"><div class="pattern"></div></div>
+  const card = (g) => `<a class="card g-card" href="${gh(g)}"><div class="cv" style="background:${esc(g.colour || '#072b31')}"><div class="pattern"></div></div>
     <div class="bd"><h4>${esc(g.name)}</h4><p>${esc(g.description || '')}</p>
     <div class="ft"><span>${g.privacy === 'open' ? icon('globe', 'style="width:13px;height:13px;vertical-align:-2px"') + ' Open' : icon('lock', 'style="width:13px;height:13px;vertical-align:-2px"') + (g.privacy === 'closed' ? ' Closed' : ' Secret')} · ${g.member_count} member${g.member_count === 1 ? '' : 's'}</span>
     ${g.my_status === 'active' ? '<span class="pill ok">Joined</span>' : g.my_status === 'pending' ? '<span class="pill warn">Requested</span>' : `<button class="btn btn-sm btn-ghost" data-a="join" data-id="${g.id}">Join</button>`}</div></div></a>`
   const list = S.groups.filter(filt[tab] || filt.all)
   main.innerHTML = `<div class="page-h"><div><h1>Groups</h1><p>Find your class, your team and the things you are into.</p></div>${isStaff() || setting('learner_create_groups') ? `<button class="btn btn-primary" data-a="newGroup">${icon('plus')} Create group</button>` : ''}</div>
-    <div class="chips" style="margin:16px 0">${[['all', 'All groups'], ['mine', 'Your groups'], ['class', 'Classes'], ['team', 'Teams']].map(([k, l]) => `<a class="chip ${tab === k ? 'active' : ''}" href="#/groups?tab=${k}">${l}</a>`).join('')}</div>
+    <div class="chips" style="margin:16px 0">${[['all', 'All groups'], ['mine', 'Your groups'], ['class', 'Classes'], ['team', 'Teams']].map(([k, l]) => `<a class="chip ${tab === k ? 'active' : ''}" href="/groups?tab=${k}">${l}</a>`).join('')}</div>
     <div class="grid">${list.map(card).join('') || '<div class="muted">No groups here.</div>'}</div>`
 }
 async function pageGroup(main) {
@@ -475,7 +520,7 @@ async function pageGroup(main) {
     <div class="bar group"><span class="gtile lg" style="background:${esc(g.colour || '#072b31')}">${esc(initials(g.name))}</span>
       <div class="who"><h1>${esc(g.name)}</h1><div class="sub">${g.privacy === 'open' ? icon('globe') + 'Open group' : icon('lock') + (g.privacy === 'closed' ? 'Closed group' : 'Secret group')} · ${g.member_count} members${g.audience === 'staff' ? ' · Staff only' : ''}${g.posting === 'admins' ? ' · Admins post' : ''}</div></div>
       <div class="btns">${joinBtn}${amAdmin ? `<button class="btn btn-outline" data-a="editGroup" data-id="${g.id}">${icon('settings')} Manage</button>` : ''}</div></div>
-    <nav class="tabs">${[['discussion', 'Discussion'], ['members', 'Members'], ['about', 'About']].map(([k, l]) => `<a href="#/g/${g.id}/${k}" class="${tab === k ? 'active' : ''}">${l}</a>`).join('')}</nav></div>
+    <nav class="tabs">${[['discussion', 'Discussion'], ['members', 'Members'], ['about', 'About']].map(([k, l]) => `<a href="${gh(g)}/${k}" class="${tab === k ? 'active' : ''}">${l}</a>`).join('')}</nav></div>
     <div id="gbody"></div>`
   const body = $('#gbody')
   if (tab === 'about') {
@@ -488,7 +533,7 @@ async function pageGroup(main) {
     const ms = await api.members(g.id)
     const pend = ms.filter(m => m.status === 'pending'), act = ms.filter(m => m.status === 'active').sort((a, b) => (a.role === 'admin' ? -1 : 1) - (b.role === 'admin' ? -1 : 1))
     body.innerHTML = `${amAdmin && pend.length ? `<div class="card" style="margin-bottom:16px"><div class="card-h"><h3>Requests to join (${pend.length})</h3></div><div class="card-b w-list">${pend.map(m => `<div class="w-item">${avatar(m.user, 40)}<span class="t"><b>${esc(m.user.full_name)}</b><span>${esc(subline(m.user))}</span></span><button class="btn btn-primary btn-sm" data-a="approveMember" data-g="${g.id}" data-u="${m.user.id}">Approve</button><button class="btn btn-ghost btn-sm" data-a="removeMember" data-g="${g.id}" data-u="${m.user.id}">Decline</button></div>`).join('')}</div></div>` : ''}
-      <div class="card"><div class="card-h"><h3>Members · ${act.length}</h3>${amAdmin ? `<button class="btn btn-sm btn-ghost" data-a="addMember" data-g="${g.id}">${icon('plus')} Add people</button>` : ''}</div><div class="card-b w-list">${act.map(m => `<div class="w-item"><a href="#/u/${m.user.id}">${avatar(m.user, 40)}</a><a class="t" href="#/u/${m.user.id}"><b>${esc(m.user.full_name)} ${m.role === 'admin' ? '<span class="role-tag staff">Group admin</span>' : ''}</b><span>${esc(subline(m.user))}</span></a>
+      <div class="card"><div class="card-h"><h3>Members · ${act.length}</h3>${amAdmin ? `<button class="btn btn-sm btn-ghost" data-a="addMember" data-g="${g.id}">${icon('plus')} Add people</button>` : ''}</div><div class="card-b w-list">${act.map(m => `<div class="w-item"><a href="/people/${m.user.id}">${avatar(m.user, 40)}</a><a class="t" href="/people/${m.user.id}"><b>${esc(m.user.full_name)} ${m.role === 'admin' ? '<span class="role-tag staff">Group admin</span>' : ''}</b><span>${esc(subline(m.user))}</span></a>
         ${amAdmin && m.user.id !== S.me.id ? `<button class="icon-btn" data-a="memberMenu" data-g="${g.id}" data-u="${m.user.id}" data-r="${m.role}">${icon('more')}</button>` : ''}</div>`).join('')}</div></div>`
     return
   }
@@ -501,11 +546,11 @@ async function pagePeople(main) {
   const role = S.route.q.get('role') || ''
   const q = S.route.q.get('q') || ''
   main.innerHTML = `<div class="page-h"><div><h1>People</h1><p>Staff and learners across CHT.</p></div></div>
-    <div style="display:flex;gap:12px;margin:16px 0;flex-wrap:wrap;align-items:center"><div class="chips">${[['', 'Everyone'], ['staff', 'Staff'], ['learner', 'Learners']].map(([k, l]) => `<a class="chip ${role === k ? 'active' : ''}" href="#/people?role=${k}">${l}</a>`).join('')}</div>
+    <div style="display:flex;gap:12px;margin:16px 0;flex-wrap:wrap;align-items:center"><div class="chips">${[['', 'Everyone'], ['staff', 'Staff'], ['learner', 'Learners']].map(([k, l]) => `<a class="chip ${role === k ? 'active' : ''}" href="/people?role=${k}">${l}</a>`).join('')}</div>
     <form id="pq" class="search" style="max-width:300px">${icon('search')}<input value="${esc(q)}" placeholder="Search by name, role or course"></form></div><div class="grid" id="pgrid"><div class="muted">Loading…</div></div>`
-  $('#pq').onsubmit = (e) => { e.preventDefault(); go(`#/people?role=${role}&q=${encodeURIComponent(e.target.querySelector('input').value)}`) }
+  $('#pq').onsubmit = (e) => { e.preventDefault(); go(`/people?role=${role}&q=${encodeURIComponent(e.target.querySelector('input').value)}`) }
   const ppl = await api.people({ q, role })
-  $('#pgrid').innerHTML = ppl.map(p => `<div class="card p-card"><a href="#/u/${p.id}">${avatar(p, 64)}</a><a class="n" href="#/u/${p.id}">${esc(p.full_name)}</a>${roleTag(p)}<div class="r">${esc(subline(p))}</div>
+  $('#pgrid').innerHTML = ppl.map(p => `<div class="card p-card"><a href="/people/${p.id}">${avatar(p, 64)}</a><a class="n" href="/people/${p.id}">${esc(p.full_name)}</a>${roleTag(p)}<div class="r">${esc(subline(p))}</div>
     <div class="btns">${p.id !== S.me.id ? `<button class="btn btn-sm btn-ghost" data-a="message" data-u="${p.id}">${icon('chat')} Message</button><button class="btn btn-sm btn-ghost" data-a="compose" data-type="shoutout" data-to="${p.id}" aria-label="Shout-out">${icon('star')}</button>` : '<span class="pill grey">You</span>'}</div></div>`).join('') || '<div class="muted">No one found.</div>'
 }
 async function pageProfile(main) {
@@ -516,7 +561,7 @@ async function pageProfile(main) {
   main.innerHTML = `<div class="card hero"><div class="cover">${p.cover_url ? `<img src="${esc(p.cover_url)}" alt="">` : '<div class="pattern"></div>'}${me ? `<button class="btn btn-sm edit" style="background:rgba(255,255,255,.9)" data-a="editProfile">${icon('image')} Edit cover</button>` : ''}</div>
     <div class="bar">${avatar(p, 140)}<div class="who"><h1>${esc(p.full_name)} ${roleTag(p)}</h1><div class="sub">${esc(subline(p))}${p.campus ? ` · ${icon('campus')}${esc(p.campus)}` : ''}</div></div>
       <div class="btns">${me ? `<button class="btn btn-primary" data-a="editProfile">${icon('edit')} Edit profile</button>` : `<button class="btn btn-primary" data-a="message" data-u="${p.id}">${icon('chat')} Message</button><button class="btn btn-ghost" data-a="compose" data-type="shoutout" data-to="${p.id}">${icon('star')} Shout-out</button>`}</div></div>
-    <nav class="tabs">${[['posts', 'Posts'], ['recognition', 'Recognition'], ['about', 'About']].map(([k, l]) => `<a href="#/u/${p.id}/${k}" class="${tab === k ? 'active' : ''}">${l}</a>`).join('')}</nav></div>
+    <nav class="tabs">${[['posts', 'Posts'], ['recognition', 'Recognition'], ['about', 'About']].map(([k, l]) => `<a href="/people/${p.id}/${k}" class="${tab === k ? 'active' : ''}">${l}</a>`).join('')}</nav></div>
     <div class="two-col"><div class="card card-pad"><h3 style="margin:0 0 12px;font-size:15px">Intro</h3>${p.bio ? `<p style="margin:0 0 14px;text-align:center">${esc(p.bio)}</p>` : ''}
       <div class="about-list">${p.role === 'learner' ? `${p.course ? `<div>${icon('book')}<span>Studying <b>${esc(p.course)}</b></span></div>` : ''}${p.intake ? `<div>${icon('calendar')}<span>Intake ${esc(p.intake)}</span></div>` : ''}`
         : `${p.job_title ? `<div>${icon('briefcase')}<span>${esc(p.job_title)}${p.department ? ` · ${esc(p.department)}` : ''}</span></div>` : ''}${p.started_on ? `<div>${icon('calendar')}<span>At CHT since ${fmtDate(p.started_on)}</span></div>` : ''}`}
@@ -536,7 +581,7 @@ function notifList(list) {
   if (!list.length) return `<div class="empty">${icon('bell')}<h3>You are all caught up</h3></div>`
   return list.map(n => {
     const [ic, col] = NOTIF_ICON[n.type] || ['bell', '#072b31']
-    const href = n.post_id ? `#/post/${n.post_id}` : n.type === 'signup' ? '#/admin/people' : n.group_id ? `#/g/${n.group_id}${n.type === 'join_request' ? '/members' : ''}` : '#/'
+    const href = n.post_id ? `/posts/${n.post_id}` : n.type === 'signup' ? '/admin/people' : n.group_id ? `/groups/${n.group_id}${n.type === 'join_request' ? '/members' : ''}` : '/'
     const badge = n.emoji ? `<span class="badge-ico emo">${fluent(rx(n.emoji).e, 'emj')}</span>` : `<span class="badge-ico" style="background:${col}">${icon(ic)}</span>`
     return `<a class="n-item ${n.read_at ? '' : 'unread'}" href="${href}" data-a="openNotif" data-id="${n.id}"><span class="av-wrap">${avatar(n.actor, 48)}${badge}</span>
       <span class="t"><b>${esc(n.actor?.full_name || 'CHT Connect')}</b> ${esc(n.text || '')}<span class="tm">${ago(n.created_at)}</span></span></a>`
@@ -546,8 +591,8 @@ async function pageSearch(main) {
   const q = S.route.q.get('q') || ''
   const r = await api.search(q)
   main.innerHTML = `<div class="feed"><div class="page-h"><div><h1>Results for “${esc(q)}”</h1></div></div>
-    ${r.people.length ? `<div class="card"><div class="card-h"><h3>People</h3></div><div class="card-b w-list">${r.people.slice(0, 8).map(p => `<a class="w-item" href="#/u/${p.id}">${avatar(p, 40)}<span class="t"><b>${esc(p.full_name)}</b><span>${esc(subline(p))}</span></span></a>`).join('')}</div></div>` : ''}
-    ${r.groups.length ? `<div class="card"><div class="card-h"><h3>Groups</h3></div><div class="card-b w-list">${r.groups.map(g => `<a class="w-item" href="#/g/${g.id}"><span class="gtile" style="background:${esc(g.colour)}">${esc(initials(g.name))}</span><span class="t"><b>${esc(g.name)}</b><span>${esc(g.description || '')}</span></span></a>`).join('')}</div></div>` : ''}
+    ${r.people.length ? `<div class="card"><div class="card-h"><h3>People</h3></div><div class="card-b w-list">${r.people.slice(0, 8).map(p => `<a class="w-item" href="/people/${p.id}">${avatar(p, 40)}<span class="t"><b>${esc(p.full_name)}</b><span>${esc(subline(p))}</span></span></a>`).join('')}</div></div>` : ''}
+    ${r.groups.length ? `<div class="card"><div class="card-h"><h3>Groups</h3></div><div class="card-b w-list">${r.groups.map(g => `<a class="w-item" href="${gh(g)}"><span class="gtile" style="background:${esc(g.colour)}">${esc(initials(g.name))}</span><span class="t"><b>${esc(g.name)}</b><span>${esc(g.description || '')}</span></span></a>`).join('')}</div></div>` : ''}
     ${r.posts.length ? r.posts.map(postHTML).join('') : ''}
     ${!r.people.length && !r.groups.length && !r.posts.length ? `<div class="card empty">${icon('search')}<h3>No results</h3><p>Try a different word.</p></div>` : ''}</div>`
 }
@@ -558,12 +603,12 @@ async function pageChats(main) {
   const chats = await api.chats()
   const other = (c) => c.is_group ? { full_name: c.name || 'Group chat', id: c.id } : (c.members || []).find(m => m.id !== S.me.id) || { full_name: 'Just you' }
   main.innerHTML = `<div class="card chat-wrap ${S.chatId ? 'has-chat' : ''}"><div class="chat-list"><div class="hd"><h2>Chats</h2><button class="icon-btn" data-a="newChat" aria-label="New message">${icon('edit')}</button></div>
-    <div class="items">${chats.map(c => { const o = other(c); return `<a class="chat-item ${c.id === S.chatId ? 'active' : ''} ${c.unread ? 'unread' : ''}" href="#/chats/${c.id}">${avatar(o, 48)}<span class="t"><b>${esc(o.full_name)}</b><span>${c.last_sender === S.me.id ? 'You: ' : ''}${linkify(plain(c.last_body || 'Say hello 👋'))}</span></span>${c.unread ? `<span class="dot">${c.unread}</span>` : `<span class="small faint">${c.last_message_at ? ago(c.last_message_at) : ''}</span>`}</a>` }).join('') || '<div class="empty small">No conversations yet.<br><button class="btn btn-primary btn-sm" style="margin-top:10px" data-a="newChat">Start one</button></div>'}</div></div>
+    <div class="items">${chats.map(c => { const o = other(c); return `<a class="chat-item ${c.id === S.chatId ? 'active' : ''} ${c.unread ? 'unread' : ''}" href="/chats/${c.id}">${avatar(o, 48)}<span class="t"><b>${esc(o.full_name)}</b><span>${c.last_sender === S.me.id ? 'You: ' : ''}${linkify(plain(c.last_body || 'Say hello 👋'))}</span></span>${c.unread ? `<span class="dot">${c.unread}</span>` : `<span class="small faint">${c.last_message_at ? ago(c.last_message_at) : ''}</span>`}</a>` }).join('') || '<div class="empty small">No conversations yet.<br><button class="btn btn-primary btn-sm" style="margin-top:10px" data-a="newChat">Start one</button></div>'}</div></div>
     <div class="chat-pane" id="pane">${S.chatId ? '' : `<div class="empty" style="margin:auto">${icon('chat')}<h3>Your messages</h3><p>Pick a conversation or start a new one.</p></div>`}</div></div>`
   if (!S.chatId) return
   const c = chats.find(x => x.id === S.chatId); if (!c) { $('#pane').innerHTML = '<div class="empty">Conversation not found.</div>'; return }
   const o = other(c)
-  $('#pane').innerHTML = `<div class="hd"><a href="#/chats" class="icon-btn back-btn" aria-label="Back">${icon('chevronL')}</a><a href="#/u/${o.id}">${avatar(o, 40)}</a><div style="flex:1"><a href="#/u/${o.id}" style="font-weight:700">${esc(o.full_name)}</a><div class="small muted">${esc(subline(o))}</div></div></div>
+  $('#pane').innerHTML = `<div class="hd"><a href="/chats" class="icon-btn back-btn" aria-label="Back">${icon('chevronL')}</a><a href="/people/${o.id}">${avatar(o, 40)}</a><div style="flex:1"><a href="/people/${o.id}" style="font-weight:700">${esc(o.full_name)}</a><div class="small muted">${esc(subline(o))}</div></div></div>
     <div class="msgs" id="msgs"></div><form class="ft" id="msgForm"><button type="button" class="icon-btn" data-a="emojiIn" aria-label="Insert emoji">${icon('smile')}</button><textarea rows="1" placeholder="Write a message…" maxlength="4000" required></textarea><button class="btn btn-primary" aria-label="Send">${icon('send')}</button></form>`
   const ta = $('#msgForm textarea')
   ta.oninput = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 140) + 'px' }
@@ -587,7 +632,7 @@ async function pageAdmin(main) {
   if (!isAdmin()) { main.innerHTML = `<div class="card empty">${icon('shield')}<h3>Admins only</h3></div>`; return }
   const tab = S.route.id || 'overview'
   main.innerHTML = `<div class="page-h"><div><h1>Admin centre</h1><p>Approvals, people, moderation and settings.</p></div></div>
-    <div class="chips" style="margin:16px 0">${[['overview', 'Overview'], ['people', 'People'], ['reports', 'Reports'], ['settings', 'Settings']].map(([k, l]) => `<a class="chip ${tab === k ? 'active' : ''}" href="#/admin/${k}">${l}</a>`).join('')}</div><div id="ab"></div>`
+    <div class="chips" style="margin:16px 0">${[['overview', 'Overview'], ['people', 'People'], ['reports', 'Reports'], ['settings', 'Settings']].map(([k, l]) => `<a class="chip ${tab === k ? 'active' : ''}" href="/admin/${k}">${l}</a>`).join('')}</div><div id="ab"></div>`
   const ab = $('#ab')
   if (tab === 'overview') {
     const [s, users] = await Promise.all([api.stats(), api.allUsers()])
@@ -603,7 +648,7 @@ async function pageAdmin(main) {
   if (tab === 'reports') {
     const rs = await api.reports()
     ab.innerHTML = `<div class="card"><div class="card-b" style="overflow:auto;padding-top:14px">${rs.length ? `<table class="tbl"><thead><tr><th>Reported</th><th>Content</th><th>Reason</th><th>By</th><th>Status</th><th></th></tr></thead><tbody>${rs.map(r => `<tr>
-      <td class="nowrap">${fmtDate(r.created_at)}</td><td style="max-width:320px">${r.comment ? '<b>Comment:</b> ' + esc(r.comment.body.slice(0, 140)) : r.post ? `<a href="#/post/${r.post.id}" style="text-decoration:underline">${esc((r.post.body || '').slice(0, 140) || 'Post')}</a>` : '<span class="muted">Deleted</span>'}</td>
+      <td class="nowrap">${fmtDate(r.created_at)}</td><td style="max-width:320px">${r.comment ? '<b>Comment:</b> ' + esc(r.comment.body.slice(0, 140)) : r.post ? `<a href="/posts/${r.post.id}" style="text-decoration:underline">${esc((r.post.body || '').slice(0, 140) || 'Post')}</a>` : '<span class="muted">Deleted</span>'}</td>
       <td>${esc(r.reason)}</td><td>${esc(r.reporter?.full_name || '')}</td><td><span class="pill ${r.status === 'open' ? 'warn' : r.status === 'actioned' ? 'bad' : 'grey'}">${r.status}</span></td>
       <td class="nowrap">${r.status === 'open' ? `<button class="btn btn-sm btn-danger" data-a="resolve" data-id="${r.id}" data-x="hide">Hide content</button> <button class="btn btn-sm btn-ghost" data-a="resolve" data-id="${r.id}" data-x="dismiss">Dismiss</button>` : ''}</td></tr>`).join('')}</tbody></table>` : `<div class="empty">${icon('flag')}<h3>No reports</h3></div>`}</div></div>`
     S.reports = rs
@@ -623,107 +668,154 @@ async function pageAdmin(main) {
 }
 function userTable(users) {
   return `<table class="tbl"><thead><tr><th>Name</th><th>Email</th><th>Course or role</th><th>Joined</th><th>Type</th><th>Status</th></tr></thead><tbody>${users.map(u => `<tr>
-    <td><a href="#/u/${u.id}" style="display:flex;gap:10px;align-items:center;font-weight:600">${avatar(u, 32)}${esc(u.full_name)}</a></td><td>${esc(u.email || '')}</td><td class="muted">${esc(u.role === 'learner' ? u.course || '' : u.job_title || '')}</td><td class="nowrap">${fmtDate(u.created_at)}</td>
+    <td><a href="/people/${u.id}" style="display:flex;gap:10px;align-items:center;font-weight:600">${avatar(u, 32)}${esc(u.full_name)}</a></td><td>${esc(u.email || '')}</td><td class="muted">${esc(u.role === 'learner' ? u.course || '' : u.job_title || '')}</td><td class="nowrap">${fmtDate(u.created_at)}</td>
     <td><select data-a-change="userRole" data-u="${u.id}" ${u.id === S.me.id ? 'disabled' : ''}>${['learner', 'staff', 'admin'].map(r => `<option ${u.role === r ? 'selected' : ''} value="${r}">${r[0].toUpperCase() + r.slice(1)}</option>`).join('')}</select></td>
     <td>${u.status === 'pending' ? `<button class="btn btn-sm btn-primary" data-a="userStatus" data-u="${u.id}" data-s="active">Approve</button>` : `<select data-a-change="userStatusSel" data-u="${u.id}" ${u.id === S.me.id ? 'disabled' : ''}>${['active', 'suspended'].map(r => `<option ${u.status === r ? 'selected' : ''} value="${r}">${r === 'active' ? 'Active' : 'Suspended'}</option>`).join('')}</select>`}</td></tr>`).join('')}</tbody></table>`
 }
 
 // ------------------------------------------------------------------ composer
+// Create post popup (Andrew's design: text first, "Add to your post" tools, announcement switch)
+const TOOLS = [
+  { k: 'photo', i: 'image', c: '#2f8a4c', l: 'Photo or video' },
+  { k: 'people', i: 'tagPerson', c: '#2f6fd1', l: 'Tag people' },
+  { k: 'shoutout', i: 'award', c: '#b7791f', l: 'Shout-out' },
+  { k: 'event', i: 'calendar', c: '#c2410c', l: 'Event' },
+  { k: 'poll', i: 'poll', c: '#6d4bc4', l: 'Poll' },
+  { k: 'question', i: 'question', c: '#4E9186', l: 'Question' },
+  { k: 'live', i: 'live', c: '#c0262d', l: 'Live video', staff: true },
+]
+const POST_LABEL = { shoutout: 'Send shout-out', event: 'Create event', poll: 'Post poll', question: 'Ask question', live: 'Go live' }
 function openComposer({ type = 'update', groupId = '', to = '' } = {}) {
-  if (type === 'photo') type = 'update'
-  const st = { type, media: [], shoutTo: null, badge: 'above', pollOptions: ['', ''] }
+  const map = { photo: 'photo', video: 'photo', announcement: null, update: null }
+  const st = { tool: type in map ? map[type] : type, ann: type === 'announcement', imp: false, ack: true, media: [], video: '', shoutTo: null, badge: 'above', pollOptions: ['', ''], src: 'app', tagged: [] }
   const writable = S.groups.filter(g => g.my_status === 'active' && (g.posting === 'members' || g.my_role === 'admin' || isAdmin()))
   const homeOk = isStaff() || setting('learner_home_posts')
   if (!groupId && !homeOk && writable[0]) groupId = writable[0].id
-  const types = [['update', 'edit', 'Post'], ['video', 'video', 'Video'], ['shoutout', 'award', 'Shout-out'], ['event', 'calendar', 'Event'], ['poll', 'poll', 'Poll'], ['question', 'question', 'Question']]
-  if (isStaff()) types.push(['announcement', 'megaphone', 'Announcement'], ['live', 'live', 'Live video'])
-  const o = modal(`<div class="hd"><span style="width:38px"></span><h2>Create post</h2><button class="icon-btn" data-close aria-label="Close">${icon('x')}</button></div>
-    <div class="bd"><div class="compose-who">${avatar(S.me, 48)}<div><b>${esc(S.me.full_name)}</b><div class="sel">
-      <select id="cGroup" aria-label="Post to">${homeOk ? `<option value="">Home feed</option>` : ''}${writable.map(g => `<option value="${g.id}" ${g.id === groupId ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select>
-      ${isStaff() ? `<select id="cAud" aria-label="Audience"><option value="everyone">Everyone</option><option value="staff">Staff only</option></select>` : ''}</div></div></div>
-      <div class="type-tabs">${types.map(([k, i, l]) => `<button type="button" data-t="${k}" class="${k === st.type ? 'on' : ''}">${icon(i)}${l}</button>`).join('')}</div>
-      <div id="cFields"></div><div class="thumbs" id="cThumbs"></div></div>
-    <div class="ft"><label class="btn btn-ghost">${icon('image')} Photos<input type="file" id="cFile" accept="image/*" multiple hidden></label><button type="button" class="btn btn-ghost" id="cEmoji">${icon('smile')} Emoji</button><span class="small muted" style="margin-right:auto">Type @ to mention, # for a topic</span><button class="btn btn-primary" id="cPost">Post</button></div>`, 'lg')
-  const fields = () => {
-    const f = $('#cFields', o)
-    if (st.type === 'shoutout') {
-      f.innerHTML = `<div class="field"><label>Who are you recognising?</label><div id="pp"></div></div>
-        <div class="field"><label>Badge</label><div class="badges">${BADGES.map(b => `<button type="button" data-b="${b.k}" class="${st.badge === b.k ? 'on' : ''}"><span class="e">${fluent(b.e, 'emj')}</span>${b.l}</button>`).join('')}</div></div>
-        <div class="field"><label>What did they do?</label><textarea class="textarea mentionable" id="cBody" rows="3" placeholder="Tell everyone why they deserve it"></textarea></div>`
-      personPicker($('#pp', f), st.shoutTo, (p) => st.shoutTo = p)
-      $$('[data-b]', f).forEach(b => b.onclick = () => { st.badge = b.dataset.b; $$('[data-b]', f).forEach(x => x.classList.toggle('on', x === b)) })
-    } else if (st.type === 'event') {
-      const d = new Date(Date.now() + 864e5); const dv = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-      f.innerHTML = `<div class="field"><label>Event name</label><input class="input" id="cTitle" placeholder="e.g. Graduation drinks"></div>
-        <div class="row"><div class="field"><label>Date</label><input class="input" type="date" id="cDate" value="${dv}"></div><div class="field"><label>Starts</label><input class="input" type="time" id="cStart" value="10:00"></div><div class="field"><label>Ends</label><input class="input" type="time" id="cEnd" value="11:00"></div></div>
-        <div class="field"><label>Where</label><input class="input" id="cLoc" placeholder="Room, address or Teams"></div>
-        <div class="field"><label>Details</label><textarea class="textarea mentionable" id="cBody" rows="3"></textarea></div>`
-    } else if (st.type === 'video') {
-      f.innerHTML = `<div class="field"><label>Video link</label><input class="input" id="cLink" placeholder="YouTube, Vimeo, Microsoft Stream or an .mp4 link"></div><div id="vPrev"></div>
-        <div class="field"><label>Title</label><input class="input" id="cTitle" placeholder="What is the video?"></div>
-        <div class="field"><label>Description</label><textarea class="textarea mentionable" id="cBody" rows="3"></textarea></div>`
-      $('#cLink', f).oninput = (e) => { const v = parseVideo(e.target.value.trim()); $('#vPrev', f).innerHTML = v ? `<div class="vprev">${videoHTML(v)}</div>` : (e.target.value.trim() ? '<p class="small muted">That link is not a video we can show. Try a YouTube or Vimeo link.</p>' : '') }
-    } else if (st.type === 'live') {
-      const d = new Date(Date.now() + 864e5); const dv = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-      f.innerHTML = `<div class="live-note">${icon('live')}<span>Stream from YouTube Live or Vimeo and it plays right here, with live chat beside it. A Teams link shows a Join in Teams button instead.</span></div>
-        <div class="field"><label>Title</label><input class="input" id="cTitle" placeholder="e.g. CHT town hall"></div>
-        <div class="field"><label>Stream link</label><input class="input" id="cLink" placeholder="https://youtube.com/live/..."></div>
-        <div class="field"><label>When</label><div class="seg2"><label><input type="radio" name="lw" value="live" checked> Go live now</label><label><input type="radio" name="lw" value="scheduled"> Schedule it</label></div></div>
-        <div class="row hidden" id="lSched"><div class="field"><label>Date</label><input class="input" type="date" id="cDate" value="${dv}"></div><div class="field"><label>Time</label><input class="input" type="time" id="cStart" value="10:00"></div></div>
-        <div class="field"><label>Description</label><textarea class="textarea mentionable" id="cBody" rows="2"></textarea></div>`
-      $$('input[name=lw]', f).forEach(r => r.onchange = () => $('#lSched', f).classList.toggle('hidden', r.value !== 'scheduled' || !r.checked))
-    } else if (st.type === 'poll') {
-      f.innerHTML = `<div class="field"><label>Question</label><input class="input" id="cBody" placeholder="Ask something"></div><div class="field"><label>Options</label><div id="opts"></div><button type="button" class="btn btn-ghost btn-sm" id="addOpt" style="align-self:flex-start;margin-top:6px">${icon('plus')} Add option</button></div>`
-      const draw = () => { $('#opts', f).innerHTML = st.pollOptions.map((v, i) => `<input class="input" style="margin-bottom:8px" data-o="${i}" value="${esc(v)}" placeholder="Option ${i + 1}">`).join(''); $$('[data-o]', f).forEach(inp => inp.oninput = () => st.pollOptions[inp.dataset.o] = inp.value) }
-      draw(); $('#addOpt', f).onclick = () => { if (st.pollOptions.length < 8) { st.pollOptions.push(''); draw() } }
-    } else {
-      f.innerHTML = `${st.type === 'announcement' ? `<label class="check" style="margin-bottom:10px"><input type="checkbox" id="cAck" checked> Ask everyone to confirm they have read it</label><label class="check" style="margin-bottom:12px"><input type="checkbox" id="cPin" checked> Pin to the top</label>` : ''}
-        <textarea class="compose-text mentionable" id="cBody" placeholder="${st.type === 'question' ? 'What would you like to ask?' : st.type === 'announcement' ? 'Write your announcement' : `What's on your mind, ${esc(firstName(S.me))}?`}"></textarea>`
-    }
-    setTimeout(() => ($('#cTitle', o) || $('#cBody', o))?.focus(), 20)
+  st.group = groupId || ''; st.aud = 'everyone'
+  const tools = TOOLS.filter(t => !t.staff || isStaff())
+  const o = modal(`<div class="cp-h"><h2 id="cpTitle">Create post</h2><button class="cp-x" data-close aria-label="Close">${icon('x')}</button></div>
+    <div class="cp-b">
+      <div class="cp-who">${avatar(S.me, 44)}<div><b>${esc(S.me.full_name)}</b><div class="cp-pills">
+        <label class="cp-pill">${icon('users')}<select id="cGroup" aria-label="Post to">${homeOk ? '<option value="">Home feed</option>' : ''}${writable.map(g => `<option value="${g.id}" ${g.id === st.group ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></label>
+        ${isStaff() ? `<label class="cp-pill">${icon('globe')}<select id="cAud" aria-label="Audience"><option value="everyone">Everyone</option><option value="staff">Staff only</option></select></label>` : ''}</div></div></div>
+      <label for="cText" class="sr">Message</label>
+      <textarea id="cText" class="cp-text mentionable" placeholder="What's on your mind, ${esc(firstName(S.me))}?"></textarea>
+      <div id="cPanel"></div>
+      <div class="thumbs" id="cThumbs"></div>
+      <div class="cp-add"><span>Add to your post</span><div class="cp-tools">${tools.map(t => `<button type="button" class="cp-tool" data-tool="${t.k}" aria-label="${t.l}" title="${t.l}" style="color:${t.c}">${icon(t.i)}<span class="tl">${t.l}</span></button>`).join('')}<button type="button" class="cp-tool" id="cEmoji" aria-label="Emoji" title="Emoji" style="color:#a16207">${icon('smile')}<span class="tl">Emoji</span></button></div></div>
+      ${isStaff() ? `<div class="cp-ann"><span class="ai">${icon('megaphone')}</span><div><b>Send as announcement</b><span>Pins it to the top and notifies everyone</span></div><button type="button" class="switch-btn" id="cAnn" role="switch" aria-checked="false" aria-label="Send as announcement"><i></i></button></div>
+      <div class="cp-ann-opts hidden" id="cAnnOpts"><label class="check"><input type="checkbox" id="cImp"> <span><b>Mark as important.</b> Shows above everything on Home, in amber, until each person has read it.</span></label><label class="check"><input type="checkbox" id="cAck" checked> Ask everyone to confirm they have read it</label></div>` : ''}
+      <button class="cp-post" id="cPost" disabled>Post</button>
+    </div>`, 'cp')
+  const text = $('#cText', o), panel = $('#cPanel', o)
+  const can = () => {
+    const t = text.value.trim()
+    if (st.tool === 'shoutout') return !!st.shoutTo && !!t
+    if (st.tool === 'event') return !!($('#cTitle', o)?.value.trim())
+    if (st.tool === 'poll') return !!t && st.pollOptions.filter(x => x.trim()).length >= 2
+    if (st.tool === 'live') return !!($('#cTitle', o)?.value.trim())
+    if (st.tool === 'photo') return !!(t || st.media.length || parseVideo(st.video))
+    return !!t
   }
-  const thumbs = () => { $('#cThumbs', o).innerHTML = st.media.map((u, i) => `<div class="th"><img src="${esc(u)}" alt=""><button type="button" data-rm="${i}" aria-label="Remove">${icon('x')}</button></div>`).join(''); $$('[data-rm]', o).forEach(b => b.onclick = () => { st.media.splice(+b.dataset.rm, 1); thumbs() }) }
-  $$('.type-tabs button', o).forEach(b => b.onclick = () => { st.type = b.dataset.t; $$('.type-tabs button', o).forEach(x => x.classList.toggle('on', x === b)); fields() })
+  const sync = () => {
+    $('#cPost', o).disabled = !can()
+    $('#cPost', o).textContent = st.ann ? 'Post announcement' : st.tool === 'live' ? (st.src === 'app' ? ($('input[name=lw]:checked', o)?.value === 'scheduled' ? 'Schedule live' : 'Open studio') : 'Post live') : POST_LABEL[st.tool] || 'Post'
+    $('#cpTitle', o).textContent = st.ann ? 'Create announcement' : 'Create post'
+    $$('.cp-tool[data-tool]', o).forEach(b => b.classList.toggle('on', b.dataset.tool === st.tool))
+    text.placeholder = st.tool === 'shoutout' ? 'What did they do? Be specific.' : st.tool === 'poll' ? 'Ask a question for your poll' : st.tool === 'question' ? 'What would you like to ask?' : st.tool === 'event' || st.tool === 'live' ? 'Add some details (optional)' : st.ann ? 'Write your announcement' : `What's on your mind, ${firstName(S.me)}?`
+  }
+  const card = (h) => `<div class="cp-panel">${h}</div>`
+  const draw = () => {
+    const t = st.tool
+    if (t === 'photo') {
+      panel.innerHTML = card(`<label class="cp-drop" id="cDrop">${icon('image')}<b>Add photos</b><span>or drag and drop</span><input type="file" id="cFile" accept="image/*" multiple hidden></label>
+        <div class="fld" style="margin-top:10px"><label for="cVid">Or paste a video link</label><input class="input" id="cVid" placeholder="YouTube, Vimeo, Facebook, Stream or .mp4" value="${esc(st.video)}"></div><div id="vPrev"></div>`)
+      const drop = $('#cDrop', o)
+      const add = async (files) => { $('#cPost', o).disabled = true; for (const f of [...files].slice(0, 10 - st.media.length)) { if (f.size > 10 * 1048576) { toast(f.name + ' is over 10 MB', true); continue } const u = await safe(() => api.upload(f)); if (u) st.media.push(u); thumbs() } sync() }
+      $('#cFile', o).onchange = (e) => { add(e.target.files); e.target.value = '' }
+      drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over') }; drop.ondragleave = () => drop.classList.remove('over')
+      drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); add(e.dataTransfer.files) }
+      const vp = () => { const v = parseVideo(st.video); $('#vPrev', o).innerHTML = v ? `<div class="vprev">${videoHTML(v)}</div>` : '' }
+      $('#cVid', o).oninput = (e) => { st.video = e.target.value.trim(); vp(); sync() }; vp()
+    } else if (t === 'people') {
+      panel.innerHTML = card(`<div class="fld"><label>Tag people</label><div id="pp"></div></div><div class="cp-tags" id="cTags"></div>`)
+      const tags = () => { $('#cTags', o).innerHTML = st.tagged.map(p => `<span class="chip">${avatar(p, 24)}${esc(p.full_name)}<button type="button" data-rm="${p.id}" aria-label="Remove">${icon('x')}</button></span>`).join(''); $$('[data-rm]', o).forEach(b => b.onclick = () => { st.tagged = st.tagged.filter(x => x.id !== b.dataset.rm); tags() }) }
+      const pick = () => personPicker($('#pp', o), null, (p) => { if (p && !st.tagged.some(x => x.id === p.id)) st.tagged.push(p); tags(); pick() }, { exclude: st.tagged.map(x => x.id) })
+      pick(); tags()
+    } else if (t === 'shoutout') {
+      panel.innerHTML = card(`<div class="fld"><label>Who are you recognising?</label><div id="pp"></div></div>
+        <div class="cp-badges">${BADGES.map(b => `<button type="button" data-b="${b.k}" class="${st.badge === b.k ? 'on' : ''}">${fluent(b.e, 'emj')}${b.l}</button>`).join('')}</div>`)
+      personPicker($('#pp', o), st.shoutTo, (p) => { st.shoutTo = p; sync() })
+      $$('[data-b]', o).forEach(b => b.onclick = () => { st.badge = b.dataset.b; $$('[data-b]', o).forEach(x => x.classList.toggle('on', x === b)) })
+    } else if (t === 'event') {
+      const d = new Date(Date.now() + 864e5); const dv = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+      panel.innerHTML = card(`<div class="cp-grid"><div class="fld span2"><label for="cTitle">Event name</label><input class="input" id="cTitle" placeholder="e.g. Staff Christmas lunch"></div>
+        <div class="fld"><label for="cDate">Date</label><input class="input" type="date" id="cDate" value="${dv}"></div><div class="fld"><label for="cStart">Time</label><div class="row" style="gap:6px"><input class="input" type="time" id="cStart" value="12:30"><input class="input" type="time" id="cEnd" value="13:30" aria-label="End time"></div></div>
+        <div class="fld span2"><label for="cLoc">Location</label><input class="input" id="cLoc" placeholder="Level 3, 28 Elizabeth Street"></div></div>`)
+      $('#cTitle', o).oninput = sync
+    } else if (t === 'poll') {
+      panel.innerHTML = card(`<b class="cp-ph">Poll options</b><div id="opts"></div><button type="button" class="cp-link" id="addOpt">+ Add option</button>`)
+      const drawO = () => { $('#opts', o).innerHTML = st.pollOptions.map((v, i) => `<div class="fld"><label>Option ${i + 1}</label><input class="input" data-o="${i}" value="${esc(v)}" placeholder="${i ? 'e.g. Thursday' : 'e.g. Tuesday'}"></div>`).join(''); $$('[data-o]', o).forEach(inp => inp.oninput = () => { st.pollOptions[inp.dataset.o] = inp.value; sync() }) }
+      drawO(); $('#addOpt', o).onclick = () => { if (st.pollOptions.length < 8) { st.pollOptions.push(''); drawO() } }
+    } else if (t === 'question') {
+      panel.innerHTML = `<div class="cp-note">Your post will be marked as a question. People can answer and you can mark the best answer.</div>`
+    } else if (t === 'live') {
+      const d = new Date(Date.now() + 864e5); const dv = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+      panel.innerHTML = card(`<div class="src-grid">${LIVE_SOURCES.map(x => `<button type="button" class="src-card ${st.src === x.k ? 'on' : ''}" data-src="${x.k}"><span class="sb">${BRAND[x.k]}</span><span><b>${x.n}</b><span>${x.d}</span></span></button>`).join('')}</div>
+        <div class="fld"><label for="cTitle">Title</label><input class="input" id="cTitle" placeholder="e.g. Live from the kitchen"></div>
+        ${st.src === 'app' ? '' : `<div class="fld"><label for="cLink">${st.src === 'facebook' ? 'Facebook Live video link' : st.src === 'teams' ? 'Teams meeting link' : 'YouTube Live link'}</label><input class="input" id="cLink" placeholder="${st.src === 'facebook' ? 'https://www.facebook.com/.../videos/...' : st.src === 'teams' ? 'https://teams.microsoft.com/l/meetup-join/...' : 'https://youtube.com/live/...'}"></div>`}
+        <div class="seg2" style="margin-top:4px"><label><input type="radio" name="lw" value="live" checked> ${st.src === 'app' ? 'Go live now' : 'Live now'}</label><label><input type="radio" name="lw" value="scheduled"> Schedule it</label></div>
+        <div class="cp-grid hidden" id="lSched"><div class="fld"><label>Date</label><input class="input" type="date" id="cDate" value="${dv}"></div><div class="fld"><label>Time</label><input class="input" type="time" id="cStart" value="10:00"></div></div>
+        <p class="small muted" style="margin:8px 0 0">${st.src === 'app' ? 'Opens the studio so you can check your camera first. Your group gets a notification when you start.' : st.src === 'youtube' ? 'Tip: set the YouTube stream to Unlisted so only people in CHT Connect find it.' : st.src === 'facebook' ? 'The Facebook video must be public to play here.' : 'Shows a Join in Teams button.'}</p>`)
+      $$('[data-src]', o).forEach(b => b.onclick = () => { const tv = $('#cTitle', o).value; st.src = b.dataset.src; draw(); $('#cTitle', o).value = tv; sync() })
+      $$('input[name=lw]', o).forEach(r => r.onchange = () => { $('#lSched', o).classList.toggle('hidden', !(r.value === 'scheduled' && r.checked)); sync() })
+      $('#cTitle', o).oninput = sync
+    } else panel.innerHTML = ''
+    sync()
+  }
+  const thumbs = () => { $('#cThumbs', o).innerHTML = st.media.map((u, i) => `<div class="th"><img src="${esc(u)}" alt=""><button type="button" data-rmm="${i}" aria-label="Remove">${icon('x')}</button></div>`).join(''); $$('[data-rmm]', o).forEach(b => b.onclick = () => { st.media.splice(+b.dataset.rmm, 1); thumbs(); sync() }) }
+  $$('.cp-tool[data-tool]', o).forEach(b => b.onclick = () => { st.tool = st.tool === b.dataset.tool ? null : b.dataset.tool; draw() })
+  $('#cEmoji', o).onclick = (e) => openEmojiPicker(e.currentTarget, (em) => insertAtCursor(text, em))
   $('[data-close]', o).onclick = closeModal
-  $('#cEmoji', o).onclick = (e) => { const t = $('#cBody', o) || $('#cTitle', o); if (t) openEmojiPicker(e.currentTarget, (em) => insertAtCursor(t, em)) }
-  $('#cFile', o).onchange = async (e) => {
-    const files = [...e.target.files].slice(0, 10 - st.media.length); $('#cPost', o).disabled = true
-    for (const f of files) { if (f.size > 10 * 1048576) { toast(f.name + ' is over 10 MB', true); continue } const u = await safe(() => api.upload(f)); if (u) st.media.push(u); thumbs() }
-    $('#cPost', o).disabled = false; e.target.value = ''
-  }
+  text.oninput = () => { text.style.height = 'auto'; text.style.height = Math.min(Math.max(text.scrollHeight, 110), 320) + 'px'; sync() }
+  const annBtn = $('#cAnn', o)
+  if (annBtn) annBtn.onclick = () => { st.ann = !st.ann; annBtn.setAttribute('aria-checked', st.ann); annBtn.classList.toggle('on', st.ann); $('#cAnnOpts', o).classList.toggle('hidden', !st.ann); if (st.ann && ['shoutout', 'poll', 'live', 'event', 'question'].includes(st.tool)) { st.tool = null; draw() } sync() }
+  if (st.ann && annBtn) { st.ann = false; annBtn.click() }
   $('#cPost', o).onclick = async () => {
-    const body = encodeMentions($('#cBody', o), ($('#cBody', o)?.value || '').trim())
-    const rec = { type: st.type, body, media: st.media, group_id: $('#cGroup', o).value || null, audience: $('#cAud', o)?.value || 'everyone' }
-    if (st.type === 'shoutout') { if (!st.shoutTo) return toast('Pick who you are recognising', true); if (!body) return toast('Add a few words about what they did', true); rec.shoutout_to = st.shoutTo.id; rec.badge = st.badge }
-    if (st.type === 'event') {
-      const t = $('#cTitle', o).value.trim(); if (!t) return toast('Give the event a name', true)
-      const dt = $('#cDate', o).value; rec.body = t + (body ? '\n' + body : '')
-      rec.event_start = new Date(`${dt}T${$('#cStart', o).value || '09:00'}`).toISOString()
-      if ($('#cEnd', o).value) rec.event_end = new Date(`${dt}T${$('#cEnd', o).value}`).toISOString()
+    if (!can()) return
+    const t = encodeMentions(text, text.value.trim())
+    const tagLine = st.tagged.length ? '\n' + st.tagged.map(p => `@[${p.full_name}](${p.id})`).join(' ') : ''
+    const rec = { type: 'update', body: t + tagLine, media: st.media, group_id: $('#cGroup', o).value || null, audience: $('#cAud', o)?.value || 'everyone' }
+    if (st.tool === 'photo' && parseVideo(st.video)) { rec.type = 'video'; rec.link_url = st.video; rec.body = (t || 'Video') + tagLine }
+    if (st.tool === 'shoutout') { rec.type = 'shoutout'; rec.shoutout_to = st.shoutTo.id; rec.badge = st.badge }
+    if (st.tool === 'question') rec.type = 'question'
+    if (st.tool === 'poll') { rec.type = 'poll'; rec.poll_options = st.pollOptions.map(x => x.trim()).filter(Boolean) }
+    if (st.tool === 'event') {
+      rec.type = 'event'; const dt = $('#cDate', o).value; rec.body = $('#cTitle', o).value.trim() + (t ? '\n' + t : '') + tagLine
+      rec.event_start = new Date(`${dt}T${$('#cStart', o).value || '09:00'}`).toISOString(); if ($('#cEnd', o).value) rec.event_end = new Date(`${dt}T${$('#cEnd', o).value}`).toISOString()
       rec.event_location = $('#cLoc', o).value.trim() || null
     }
-    if (st.type === 'video') {
-      const link = $('#cLink', o).value.trim(); if (!parseVideo(link)) return toast('Add a YouTube, Vimeo, Stream or .mp4 link', true)
-      const t = $('#cTitle', o).value.trim(); rec.link_url = link; rec.body = (t || 'Video') + (body ? '\n' + body : '')
-    }
-    if (st.type === 'live') {
-      const t = $('#cTitle', o).value.trim(); if (!t) return toast('Give the live a title', true)
-      rec.link_url = $('#cLink', o).value.trim() || null; rec.body = t + (body ? '\n' + body : '')
+    if (st.tool === 'live') {
+      rec.type = 'live'; rec.live_source = st.src; rec.body = $('#cTitle', o).value.trim() + (t ? '\n' + t : '')
+      rec.link_url = st.src === 'app' ? null : ($('#cLink', o)?.value.trim() || null)
       rec.live_status = $('input[name=lw]:checked', o).value
-      if (rec.live_status === 'scheduled') { rec.event_start = new Date(`${$('#cDate', o).value}T${$('#cStart', o).value || '10:00'}`).toISOString() } else rec.live_started_at = new Date().toISOString()
-      if (rec.live_status === 'live' && !parseVideo(rec.link_url)) return toast('Add a YouTube Live, Vimeo or Teams link to go live', true)
+      if (rec.live_status === 'scheduled') rec.event_start = new Date(`${$('#cDate', o).value}T${$('#cStart', o).value || '10:00'}`).toISOString()
+      else if (st.src === 'app') { closeModal(); return openStudio({ rec }) }
+      else { rec.live_started_at = new Date().toISOString(); if (!parseVideo(rec.link_url)) return toast(st.src === 'facebook' ? 'Paste the Facebook Live video link' : st.src === 'teams' ? 'Paste the Teams meeting link' : 'Paste the YouTube Live link', true) }
     }
-    if (st.type === 'poll') { rec.poll_options = st.pollOptions.map(s => s.trim()).filter(Boolean); if (!body || rec.poll_options.length < 2) return toast('Add a question and at least two options', true) }
-    if (['update', 'question', 'announcement'].includes(st.type) && !body && !st.media.length) return toast('Write something first', true)
-    if (st.type === 'announcement') { rec.require_ack = $('#cAck', o).checked; rec.pinned = $('#cPin', o).checked }
+    if (st.ann) { rec.type = 'announcement'; rec.pinned = true; rec.require_ack = $('#cAck', o).checked; if ($('#cImp', o).checked) rec.priority = 'important' }
     $('#cPost', o).disabled = true
-    const p = await safe(() => api.createPost(rec), 'Posted')
-    $('#cPost', o) && ($('#cPost', o).disabled = false)
-    if (p) { closeModal(); const feed = $('#feed'); if (feed && (S.route.page === 'home' || (S.route.page === 'g' && S.route.id === rec.group_id) || S.route.page === 'events' || S.route.page === 'recognition')) { feed.querySelector('.empty')?.remove(); feed.insertAdjacentHTML('afterbegin', postHTML(p)) } else if (rec.group_id) go('#/g/' + rec.group_id) }
+    const p = await safe(() => api.createPost(rec), st.ann ? 'Announcement posted' : 'Posted')
+    if (!p) { sync(); return }
+    closeModal()
+    const feed = $('#feed')
+    if (feed && (S.route.page === 'home' || (S.route.page === 'g' && S.route.id === rec.group_id) || S.route.page === 'events' || S.route.page === 'recognition' || S.route.page === 'videos')) { feed.querySelector('.empty')?.remove(); feed.insertAdjacentHTML('afterbegin', postHTML(p)); observePosts() }
+    else if (rec.group_id) go(gh(S.groups.find(x => x.id === rec.group_id)))
   }
-  fields()
-  if (to) api.profile(to).then(p => { if (p) { st.shoutTo = p; fields() } })
+  draw(); setTimeout(() => text.focus(), 40)
+  if (to) api.profile(to).then(p => { if (p) { st.shoutTo = p; draw() } })
 }
+
 function personPicker(el, current, onPick, { exclude = [] } = {}) {
   const draw = (p) => {
     if (p) { el.innerHTML = `<div class="picked">${avatar(p, 36)}<span class="t"><b>${esc(p.full_name)}</b><br><span class="small muted">${esc(subline(p))}</span></span><button type="button" class="icon-btn" aria-label="Change">${icon('x')}</button></div>`; el.querySelector('button').onclick = () => { onPick(null); draw(null) }; return }
@@ -758,12 +850,12 @@ function openGroupEditor(g) {
   $$('[data-close]', o).forEach(b => b.onclick = closeModal)
   $$('[data-c]', o).forEach(b => b.onclick = () => { st.colour = b.dataset.c; $$('[data-c]', o).forEach(x => x.style.outline = x === b ? '3px solid var(--mint-line)' : 'none') })
   $('#gcov', o).onchange = async (e) => { const f = e.target.files[0]; if (f) st.cover_url = await safe(() => api.upload(f)) }
-  $('#gdel', o) && ($('#gdel', o).onclick = async () => { if (!confirm(`Delete ${g.name} and all its posts? This cannot be undone.`)) return; await safe(() => api.deleteGroup(g.id), 'Group deleted'); await loadGroups(); closeModal(); go('#/groups') })
+  $('#gdel', o) && ($('#gdel', o).onclick = async () => { if (!confirm(`Delete ${g.name} and all its posts? This cannot be undone.`)) return; await safe(() => api.deleteGroup(g.id), 'Group deleted'); await loadGroups(); closeModal(); go('/groups') })
   $('#gsave', o).onclick = async () => {
     const f = $('#gf', o); if (!f.reportValidity()) return
     const rec = Object.fromEntries(new FormData(f)); rec.colour = st.colour; if (st.cover_url) rec.cover_url = st.cover_url
     if (g) { await safe(() => api.updateGroup(g.id, rec), 'Group saved'); await loadGroups(); closeModal(); route() }
-    else { const id = await safe(() => api.createGroup(rec), 'Group created'); if (id) { await loadGroups(); closeModal(); go('#/g/' + id) } }
+    else { const id = await safe(() => api.createGroup(rec), 'Group created'); if (id) { await loadGroups(); closeModal(); go('/groups/' + (findGroup(id) ? slug(findGroup(id).name) : id)) } }
   }
 }
 function openProfileEditor() {
@@ -810,6 +902,17 @@ const A = {
     m.classList.add('rx-menu')
     m.addEventListener('mouseover', (e) => { const b = e.target.closest('[data-t]'); if (b) m.querySelector('.rx-grid-l').textContent = b.title })
   },
+  watchLive(el) { watchLive(el.dataset.id) },
+  unmute(el) { const v = el.closest('.app-live').querySelector('video'); v.muted = false; v.play().catch(() => { }); el.classList.add('hidden') },
+  stGo() { studioGo() },
+  stEnd() { studioEnd() },
+  stMini() { STUDIO.mini = true; renderStudio() },
+  stExpand() { STUDIO.mini = false; renderStudio() },
+  stClose() { if (STUDIO.t0) { STUDIO.mini = true; renderStudio(); return } STUDIO.host?.stop(); STUDIO.host = null; STUDIO.post = null; $('#studio')?.remove() },
+  stMic() { STUDIO.host.setMic(!STUDIO.host.mic); renderStudio() },
+  stCam() { STUDIO.host.setCam(!STUDIO.host.cam); renderStudio() },
+  async stSource(el) { try { await STUDIO.host.switchTo(el.dataset.k); renderStudio() } catch (e) { toast(el.dataset.k === 'screen' ? 'Screen sharing was cancelled' : 'Camera not available', true) } },
+  async stResume(el) { const p = await api.post(el.dataset.id); if (p) openStudio({ post: p }) },
   playVideo(el) { el.innerHTML = `<iframe src="${esc(el.dataset.embed)}" title="Video player" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`; el.removeAttribute('data-a'); el.classList.add('playing') },
   async liveStatus(el) {
     const s = el.dataset.s
@@ -827,7 +930,7 @@ const A = {
   async ack(el) { await safe(() => api.ack(el.dataset.id), 'Thanks for confirming'); refreshPost(el.dataset.id) },
   async ackList(el) {
     const l = await api.ackList(el.dataset.id)
-    const o = modal(`<div class="hd"><span style="width:38px"></span><h2>Seen by ${l.length}</h2><button class="icon-btn" data-close>${icon('x')}</button></div><div class="bd w-list" style="max-height:60vh;overflow:auto">${l.map(a => `<a class="w-item" href="#/u/${a.user?.id}">${avatar(a.user, 36)}<span class="t"><b>${esc(a.user?.full_name)}</b><span>${fmtDate(a.created_at)} ${fmtTime(a.created_at)}</span></span></a>`).join('') || '<p class="muted">No one yet.</p>'}</div>`)
+    const o = modal(`<div class="hd"><span style="width:38px"></span><h2>Seen by ${l.length}</h2><button class="icon-btn" data-close>${icon('x')}</button></div><div class="bd w-list" style="max-height:60vh;overflow:auto">${l.map(a => `<a class="w-item" href="/people/${a.user?.id}">${avatar(a.user, 36)}<span class="t"><b>${esc(a.user?.full_name)}</b><span>${fmtDate(a.created_at)} ${fmtTime(a.created_at)}</span></span></a>`).join('') || '<p class="muted">No one yet.</p>'}</div>`)
     $('[data-close]', o).onclick = closeModal
   },
   async reactors(el) {
@@ -835,7 +938,7 @@ const A = {
     const counts = {}; l.forEach(r => { const k = rx(r.type).k; counts[k] = (counts[k] || 0) + 1 })
     const tabs = [['all', `All ${l.length}`], ...Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, `${fluent(rx(k).e, 'emj')} ${n}`])]
     const o = modal(`<div class="hd"><div class="rx-tabs">${tabs.map(([k, h], i) => `<button data-k="${k}" class="${i ? '' : 'on'}">${h}</button>`).join('')}</div><button class="icon-btn" data-close>${icon('x')}</button></div><div class="bd w-list" id="rxl" style="max-height:60vh;overflow:auto"></div>`)
-    const draw = (k) => { $('#rxl', o).innerHTML = l.filter(r => k === 'all' || rx(r.type).k === k).map(r => `<a class="w-item" href="#/u/${r.user?.id}"><span class="av-wrap">${avatar(r.user, 40)}<span class="rx-mini">${fluent(rx(r.type).e, 'emj')}</span></span><span class="t"><b>${esc(r.user?.full_name)}</b><span>${esc(subline(r.user))}</span></span></a>`).join('') }
+    const draw = (k) => { $('#rxl', o).innerHTML = l.filter(r => k === 'all' || rx(r.type).k === k).map(r => `<a class="w-item" href="/people/${r.user?.id}"><span class="av-wrap">${avatar(r.user, 40)}<span class="rx-mini">${fluent(rx(r.type).e, 'emj')}</span></span><span class="t"><b>${esc(r.user?.full_name)}</b><span>${esc(subline(r.user))}</span></span></a>`).join('') }
     draw('all')
     $$('.rx-tabs button', o).forEach(b => b.onclick = () => { $$('.rx-tabs button', o).forEach(x => x.classList.toggle('on', x === b)); draw(b.dataset.k) })
     $('[data-close]', o).onclick = closeModal
@@ -857,7 +960,7 @@ const A = {
       const b = e.target.closest('[data-m]'); if (!b) return; closeFloating()
       const k = b.dataset.m
       if (k === 'save') { await safe(() => api.save(p.id, !p.saved), p.saved ? 'Removed' : 'Saved'); refreshPost(p.id) }
-      if (k === 'link') { navigator.clipboard?.writeText(location.origin + location.pathname + '#/post/' + p.id); toast('Link copied') }
+      if (k === 'link') { navigator.clipboard?.writeText(location.origin + '/posts/' + p.id); toast('Link copied') }
       if (k === 'pin') { await safe(() => api.updatePost(p.id, { pinned: !p.pinned }), p.pinned ? 'Unpinned' : 'Pinned'); refreshPost(p.id) }
       if (k === 'hide') { await safe(() => api.updatePost(p.id, { hidden: !p.hidden }), p.hidden ? 'Visible again' : 'Hidden'); refreshPost(p.id) }
       if (k === 'report') openReport(p.id)
@@ -893,35 +996,36 @@ const A = {
     personPicker($('#pp', o), null, p => st.p = p)
     $('#ok', o).onclick = async () => { if (!st.p) return; await safe(() => api.addMember(el.dataset.g, st.p.id), st.p.full_name + ' added'); closeModal(); route() }
   },
-  async message(el) { const id = await safe(() => api.startChat(el.dataset.u)); if (id) go('#/chats/' + id) },
+  async message(el) { const id = await safe(() => api.startChat(el.dataset.u)); if (id) go('/chats/' + id) },
   newChat() {
     const o = modal(`<div class="hd"><span style="width:38px"></span><h2>New message</h2><button class="icon-btn" data-close>${icon('x')}</button></div><div class="bd"><div id="pp"></div>${S.me.role === 'learner' && !setting('learner_dm') ? '<p class="small muted" style="margin-top:10px">Learners can message CHT staff. To talk with classmates, use your course group.</p>' : ''}</div>`)
     $('[data-close]', o).onclick = closeModal
-    personPicker($('#pp', o), null, async (p) => { if (!p) return; const id = await safe(() => api.startChat(p.id)); closeModal(); if (id) go('#/chats/' + id) })
+    personPicker($('#pp', o), null, async (p) => { if (!p) return; const id = await safe(() => api.startChat(p.id)); closeModal(); if (id) go('/chats/' + id) })
   },
   editProfile: () => openProfileEditor(),
   async hideOnboard() { await safe(() => api.updateProfile({ onboarded_at: new Date().toISOString() })); S.me.onboarded_at = new Date().toISOString(); $('#onb') && ($('#onb').innerHTML = '') },
   tour: () => openTour(),
+  async obOpen() { S.obOpen = true; const o = $('#onb'); if (o) o.innerHTML = await getStartedCard() },
   appearance: () => openAppearance(),
   obShow(el) { $$('.ob-step.done').forEach(x => x.classList.toggle('hidden')); el.lastChild.textContent = el.lastChild.textContent.endsWith('show') ? el.lastChild.textContent.replace('show', 'hide') : el.lastChild.textContent.replace('hide', 'show') },
   meMenu(el) {
-    const m = menuAt(el, `<a class="me" href="#/u/${S.me.id}">${avatar(S.me, 48)}<span><b>${esc(S.me.full_name)}</b><span class="small muted">See your profile</span></span></a><div class="sep"></div>
-      <button data-m="edit">${icon('edit')}Edit profile</button><a href="#/saved">${icon('bookmark')}Saved</a>${isAdmin() ? `<a href="#/admin">${icon('shield')}Admin centre</a>` : ''}
-      <button data-m="guide">${icon('book')}Community guidelines</button><button data-m="theme">${icon('settings')}Appearance</button><button data-m="tour">${icon('info')}Take the tour</button><a href="#/guides">${icon('book')}Help and guides</a><div class="sep"></div><button data-m="out">${icon('logout')}Sign out</button>`)
+    const m = menuAt(el, `<a class="me" href="/people/${S.me.id}">${avatar(S.me, 48)}<span><b>${esc(S.me.full_name)}</b><span class="small muted">See your profile</span></span></a><div class="sep"></div>
+      <button data-m="edit">${icon('edit')}Edit profile</button><a href="/saved">${icon('bookmark')}Saved</a>${isAdmin() ? `<a href="/admin">${icon('shield')}Admin centre</a>` : ''}
+      <button data-m="guide">${icon('book')}Community guidelines</button><button data-m="theme">${icon('settings')}Appearance</button><button data-m="tour">${icon('info')}Take the tour</button><a href="/guides">${icon('book')}Help and guides</a><div class="sep"></div><button data-m="out">${icon('logout')}Sign out</button>`)
     m.onclick = async (e) => { const b = e.target.closest('[data-m],a'); if (!b) return; closeFloating()
       if (b.dataset.m === 'edit') openProfileEditor()
       if (b.dataset.m === 'guide') A.guidelines(null, { preventDefault() {} })
       if (b.dataset.m === 'tour') openTour()
       if (b.dataset.m === 'theme') openAppearance()
-      if (b.dataset.m === 'out') { await api.signOut(); S.me = null; location.hash = '#/'; renderAuth() } }
+      if (b.dataset.m === 'out') { await api.signOut(); S.me = null; history.pushState({}, '', '/'); renderAuth() } }
   },
   async notifPanel(el) {
     if ($('.panel')) { closeFloating(); return }
     closeFloating()
-    const pnl = document.createElement('div'); pnl.className = 'panel'; pnl.innerHTML = `<div class="hd"><h3>Notifications</h3><a class="small" href="#/notifications" style="color:var(--teal-3);font-weight:600">See all</a></div><div class="muted small" style="padding:10px">Loading…</div>`
+    const pnl = document.createElement('div'); pnl.className = 'panel'; pnl.innerHTML = `<div class="hd"><h3>Notifications</h3><a class="small" href="/notifications" style="color:var(--teal-3);font-weight:600">See all</a></div><div class="muted small" style="padding:10px">Loading…</div>`
     document.body.appendChild(pnl)
     const list = await api.notifications()
-    pnl.innerHTML = `<div class="hd"><h3>Notifications</h3><span><button class="small" data-a="readAll" style="color:var(--teal-3);font-weight:600;margin-right:12px">Mark all read</button><a class="small" href="#/notifications" style="color:var(--teal-3);font-weight:600">See all</a></span></div>${notifList(list.slice(0, 15))}`
+    pnl.innerHTML = `<div class="hd"><h3>Notifications</h3><span><button class="small" data-a="readAll" style="color:var(--teal-3);font-weight:600;margin-right:12px">Mark all read</button><a class="small" href="/notifications" style="color:var(--teal-3);font-weight:600">See all</a></span></div>${notifList(list.slice(0, 15))}`
   },
   async openNotif(el) { api.readNotifications([el.dataset.id]).then(refreshCounts); closeFloating() },
   async readAll() { await safe(() => api.readNotifications()); await refreshCounts(); if (S.route.page === 'notifications') route(); else closeFloating() },
@@ -941,6 +1045,11 @@ function openReport(postId, commentId) {
 }
 
 document.addEventListener('click', (e) => {
+  const link = e.target.closest('a[href^="/"]')
+  if (link && !link.target && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0 && !link.hasAttribute('download')) {
+    const el2 = link.closest('[data-a]'); if (el2 && el2 === link && A[el2.dataset.a]) A[el2.dataset.a](el2, e)
+    e.preventDefault(); closeFloating(); go(link.getAttribute('href')); return
+  }
   const el = e.target.closest('[data-a]')
   if (!el) { if (!e.target.closest('.menu,.panel')) closeFloating(); return }
   const fn = A[el.dataset.a]; if (!fn) return
@@ -957,7 +1066,7 @@ document.addEventListener('submit', async (e) => {
   e.preventDefault(); const inp = f.querySelector('input'); const v = inp.value.trim(); if (!v) return
   inp.disabled = true
   await safe(() => api.addComment(f.dataset.post, encodeMentions(inp, v), f.dataset.parent || null))
-  S.openComments.add(f.dataset.post); refreshPost(f.dataset.post)
+  S.openComments.add(f.dataset.post); refreshPost(f.dataset.post); if (STUDIO.post?.id === f.dataset.post && $('#stcm')) loadComments(f.dataset.post, '#stcm')
 })
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeFloating(); closeModal(); $('.lightbox')?.remove() } })
 
@@ -968,6 +1077,7 @@ function parseVideo(url) {
   let m
   if ((m = url.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|live\/|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})/))) return { kind: 'youtube', id: m[1], embed: `https://www.youtube-nocookie.com/embed/${m[1]}?autoplay=1&rel=0&modestbranding=1&playsinline=1`, thumb: `https://i.ytimg.com/vi/${m[1]}/hqdefault.jpg`, label: 'YouTube' }
   if ((m = url.match(/vimeo\.com\/(?:video\/)?(\d+)/))) return { kind: 'vimeo', id: m[1], embed: `https://player.vimeo.com/video/${m[1]}?autoplay=1`, label: 'Vimeo' }
+  if (/facebook\.com\/.+\/videos\/|facebook\.com\/watch|fb\.watch|facebook\.com\/reel/.test(url)) return { kind: 'facebook', embed: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(url)}&show_text=false&autoplay=true`, label: 'Facebook' }
   if (/\.(mp4|webm|mov)(\?|$)/i.test(url)) return { kind: 'file', src: url, label: 'Video' }
   if (/teams\.microsoft\.com|teams\.live\.com/.test(url)) return { kind: 'teams', url, label: 'Microsoft Teams' }
   if (/sharepoint\.com|microsoftstream\.com/.test(url)) return { kind: 'stream', url, label: 'Microsoft Stream' }
@@ -978,8 +1088,8 @@ function videoHTML(v, { title = '', live = false } = {}) {
   if (!v) return ''
   if (v.kind === 'teams' || v.kind === 'stream') return `<div class="vid ext"><div class="vid-center"><span class="ext-ico">${icon(v.kind === 'teams' ? 'users' : 'video')}</span><b>${v.kind === 'teams' ? (live ? 'This live is running in Microsoft Teams' : 'Microsoft Teams meeting') : 'Video in Microsoft Stream'}</b><span class="small">${v.kind === 'teams' ? 'Opens in Teams with your CHT account.' : 'Opens in Stream with your CHT account.'}</span><a class="btn btn-light" href="${esc(v.url)}" target="_blank" rel="noopener">${v.kind === 'teams' ? 'Join in Teams' : 'Open video'}</a></div></div>`
   if (v.kind === 'file') return `<div class="vid"><video src="${esc(v.src)}" controls preload="metadata" playsinline></video></div>`
-  return `<div class="vid" data-a="playVideo" data-embed="${esc(v.embed)}" role="button" aria-label="Play ${esc(title || 'video')}">${v.thumb ? `<img class="poster" src="${esc(v.thumb)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<div class="shade"></div><span class="play">${icon('play')}</span>
-    <div class="vid-bar"><span class="src">${v.kind === 'youtube' ? '<svg viewBox="0 0 28 20" width="22" height="16"><rect width="28" height="20" rx="5" fill="#ff0033"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg>' : icon('video')} ${v.label}</span>${title ? `<span class="ttl">${esc(title)}</span>` : ''}</div></div>`
+  return `<div class="vid ${v.kind === 'facebook' ? 'fb' : ''}" data-a="playVideo" data-embed="${esc(v.embed)}" role="button" aria-label="Play ${esc(title || 'video')}">${v.thumb ? `<img class="poster" src="${esc(v.thumb)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<div class="shade"></div><span class="play">${icon('play')}</span>
+    <div class="vid-bar"><span class="src">${BRAND[v.kind] || icon('video')} ${v.label}</span>${title ? `<span class="ttl">${esc(title)}</span>` : ''}</div></div>`
 }
 function liveHTML(p) {
   const st = p.live_status || 'live'
@@ -991,15 +1101,16 @@ function liveHTML(p) {
   if (st === 'scheduled') {
     const d = new Date(p.event_start || p.created_at); const going = p.rsvps.find(r => r.user_id === S.me.id)?.status === 'going'
     const n = p.rsvps.filter(r => r.status === 'going').length
-    stage = `<div class="vid live-sched"><div class="vid-center"><span class="live-pill sched">${icon('clock')} Upcoming live</span><b class="lt">${esc(title)}</b>
+    stage = `<div class="vid live-sched"><div class="vid-center"><span class="live-pill sched">${icon('clock')} Upcoming live${p.live_source && p.live_source !== 'app' ? ' on ' + (LIVE_SOURCES.find(x => x.k === p.live_source)?.n.replace('Microsoft ', '') || '') : ''}</span><b class="lt">${esc(title)}</b>
       <span class="when">${DAYS[d.getDay()]} ${fmtDate(d)} at ${fmtTime(d)}</span><span class="cd" data-start="${d.toISOString()}"></span>
       <button class="btn ${going ? 'btn-light on' : 'btn-light'}" data-a="rsvp" data-id="${p.id}" data-s="${going ? 'no' : 'going'}">${going ? icon('check') + 'Reminder set' : icon('bell') + 'Remind me'}</button><span class="small">${n} interested</span></div></div>`
   } else {
-    stage = `<div class="live-stage">${v ? videoHTML(v, { title, live: true }) : '<div class="vid ext"><div class="vid-center"><b>No stream link yet</b></div></div>'}
+    const src = p.live_source === 'app' ? (st === 'live' ? appLiveStage(p) : '<div class="vid ext"><div class="vid-center"><span class="ext-ico">' + icon('live') + '</span><b>This live has ended</b><span class="small">Lives streamed from CHT Connect are not recorded. The chat is below.</span></div></div>') : v ? videoHTML(v, { title, live: true }) : '<div class="vid ext"><div class="vid-center"><b>No stream link yet</b></div></div>'
+    stage = `<div class="live-stage">${src}
       <div class="live-top"><span class="live-pill ${st === 'live' ? 'on' : 'replay'}">${st === 'live' ? '<i></i>LIVE' : icon('play') + 'Replay'}</span>${st === 'live' ? `<span class="watch">${icon('eye')} ${p.views} watching</span>` : `<span class="watch">${p.views} views</span>`}</div></div>`
   }
-  const ctl = host ? (st === 'scheduled' ? `<button class="btn btn-sm btn-live" data-a="liveStatus" data-id="${p.id}" data-s="live">${icon('live')} Go live now</button>` : st === 'live' ? `<button class="btn btn-sm btn-danger" data-a="liveStatus" data-id="${p.id}" data-s="ended">End live</button>` : '') : ''
-  return `<div class="live-wrap">${stage}<div class="live-info"><div class="li-t"><b>${linkify(title)}</b>${desc ? `<p>${linkify(desc)}</p>` : ''}</div>${ctl}${st === 'live' && S.route.page !== 'post' ? `<a class="btn btn-sm btn-ghost" href="#/post/${p.id}">${icon('video')} Theatre view</a>` : ''}</div></div>`
+  const ctl = host ? (st === 'scheduled' ? `<button class="btn btn-sm btn-live" data-a="${p.live_source === 'app' ? 'stResume' : 'liveStatus'}" data-id="${p.id}" data-s="live">${icon('live')} Go live now</button>` : st === 'live' ? (p.live_source === 'app' && STUDIO.post?.id === p.id ? `<button class="btn btn-sm btn-danger" data-a="stEnd">End live</button>` : `<button class="btn btn-sm btn-danger" data-a="liveStatus" data-id="${p.id}" data-s="ended">End live</button>`) : '') : ''
+  return `<div class="live-wrap">${stage}<div class="live-info"><div class="li-t"><b>${linkify(title)}</b>${desc ? `<p>${linkify(desc)}</p>` : ''}</div>${ctl}${st === 'live' && S.route.page !== 'post' ? `<a class="btn btn-sm btn-ghost" href="/posts/${p.id}">${icon('video')} Theatre view</a>` : ''}</div></div>`
 }
 function tickCountdowns() {
   $$('.cd[data-start]').forEach(el => {
@@ -1010,6 +1121,114 @@ function tickCountdowns() {
   })
 }
 setInterval(tickCountdowns, 1000)
+
+// ------------------------------------------------------------------ in-app live: studio (host) and viewer
+const BRAND = {
+  youtube: '<svg viewBox="0 0 28 20" width="22" height="16"><rect width="28" height="20" rx="5" fill="#ff0033"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg>',
+  facebook: '<svg viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="12" r="12" fill="#1877f2"/><path d="M13.4 19.5v-6.2h2.1l.3-2.4h-2.4V9.4c0-.7.2-1.2 1.2-1.2h1.3V6.1a17 17 0 0 0-1.9-.1c-1.9 0-3.2 1.2-3.2 3.3v1.7H8.7v2.4h2.1v6.2z" fill="#fff"/></svg>',
+  teams: '<svg viewBox="0 0 24 24" width="18" height="18"><rect width="24" height="24" rx="5" fill="#5b5fc7"/><path d="M6.5 8h8v1.8h-3.1V17H9.6V9.8H6.5z" fill="#fff"/></svg>',
+  app: '<svg viewBox="0 0 24 24" width="18" height="18"><rect width="24" height="24" rx="6" fill="#d92d20"/><circle cx="12" cy="12" r="3" fill="#fff"/><path d="M7.5 16.5a6.4 6.4 0 0 1 0-9M16.5 7.5a6.4 6.4 0 0 1 0 9" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>',
+}
+const LIVE_SOURCES = [
+  { k: 'app', n: 'Go live from CHT Connect', d: 'Use your camera or share your screen. People watch right here.' },
+  { k: 'youtube', n: 'YouTube Live', d: 'Stream from YouTube Studio or OBS and paste the link.' },
+  { k: 'facebook', n: 'Facebook Live', d: 'Stream on the CHT Facebook page and paste the video link.' },
+  { k: 'teams', n: 'Microsoft Teams', d: 'Town hall or meeting. Shows a Join in Teams button.' },
+]
+const STUDIO = { host: null, post: null, el: null, mini: false, t0: 0, timer: null }
+const VIEWERS = new Map()
+function stopViewers(except) { for (const [id, v] of VIEWERS) { if (id !== except) { v.stop(); VIEWERS.delete(id) } } }
+
+async function openStudio({ post = null, rec = null } = {}) {
+  if (STUDIO.host && STUDIO.post) { STUDIO.mini = false; return renderStudio() }
+  STUDIO.post = post; STUDIO.rec = rec || (post ? { body: post.body } : {})
+  STUDIO.host = new LiveHost(api, { onViewers: (n) => { const v = $('#stViewers'); if (v) v.textContent = n; const m = $('#miniViewers'); if (m) m.textContent = n }, onState: (s) => { if (s === 'screen-ended') toast('Screen sharing stopped. Switch back to your camera or share again.', true) } })
+  STUDIO.mini = false
+  renderStudio()
+  try { await STUDIO.host.preview('camera'); attachPreview() }
+  catch (e) { $('#stStage') && ($('#stStage').innerHTML = `<div class="st-err">${icon('video')}<b>Camera not available</b><span>Allow camera and microphone access in your browser, or share your screen instead.</span><button class="btn btn-light" data-a="stSource" data-k="screen">${icon('image')} Share my screen</button></div>`) }
+}
+function attachPreview() {
+  if (!STUDIO.host?.stream) return
+  for (const v of [$('#stVideo'), $('#miniVideo')]) { if (!v) continue; v.srcObject = STUDIO.host.stream; v.muted = true; v.play().catch(() => { }); v.classList.toggle('mirror', STUDIO.host.kind === 'camera') }
+}
+function renderStudio() {
+  $('#studio')?.remove(); $('#studioMini')?.remove()
+  const live = !!STUDIO.t0, h = STUDIO.host, title = (STUDIO.rec.body || '').split('\n')[0]
+  if (STUDIO.mini) {
+    const m = document.createElement('div'); m.id = 'studioMini'; m.className = 'st-mini'
+    m.innerHTML = `<video id="miniVideo" playsinline muted autoplay class="${h.kind === 'camera' ? 'mirror' : ''}"></video><div class="st-mini-top"><span class="live-pill on"><i></i>LIVE</span><span class="watch">${icon('eye')} <span id="miniViewers">${h.viewers()}</span></span></div>
+      <div class="st-mini-ft"><button class="icon-btn" data-a="stExpand" aria-label="Open studio">${icon('video')}</button><button class="icon-btn" data-a="stMic" aria-label="Microphone">${icon(h.mic ? 'mic' : 'micOff')}</button><button class="btn btn-sm btn-danger" data-a="stEnd">End</button></div>`
+    document.body.appendChild(m); attachPreview(); return
+  }
+  const o = document.createElement('div'); o.id = 'studio'; o.className = 'studio'
+  o.innerHTML = `<div class="st-top"><div class="st-brand">${BRAND.app}<b>Live studio</b></div>
+      ${live ? `<span class="live-pill on"><i></i>LIVE</span><span class="st-time" id="stTime">00:00</span><span class="st-viewers">${icon('eye')} <span id="stViewers">${h.viewers()}</span> watching</span>` : '<span class="st-pre">Preview, nobody can see you yet</span>'}
+      <span style="flex:1"></span>${live ? `<button class="btn btn-sm st-ghost" data-a="stMini">${icon('chevronL', 'style="transform:rotate(-90deg)"')} Keep browsing</button>` : ''}<button class="icon-btn st-x" data-a="stClose" aria-label="Close">${icon('x')}</button></div>
+    <div class="st-body"><div class="st-main"><div class="st-stage" id="stStage"><video id="stVideo" playsinline muted autoplay></video>${!live ? '<div class="st-safe">Your camera preview</div>' : ''}</div>
+      <div class="st-bar">
+        <button class="st-btn ${h.mic ? '' : 'off'}" data-a="stMic" title="Microphone">${icon(h.mic ? 'mic' : 'micOff')}<span>${h.mic ? 'Mute' : 'Unmute'}</span></button>
+        <button class="st-btn ${h.cam ? '' : 'off'}" data-a="stCam" title="Camera">${icon(h.cam ? 'video' : 'videoOff')}<span>${h.cam ? 'Stop video' : 'Start video'}</span></button>
+        <button class="st-btn ${h.kind === 'screen' ? 'on' : ''}" data-a="stSource" data-k="${h.kind === 'screen' ? 'camera' : 'screen'}" title="Share screen">${icon('screen')}<span>${h.kind === 'screen' ? 'Back to camera' : 'Share screen'}</span></button>
+        <span style="flex:1"></span>
+        ${live ? `<button class="btn st-end" data-a="stEnd">End live</button>` : `<button class="btn btn-live st-go" data-a="stGo">${icon('live')} Go live</button>`}
+      </div></div>
+      <aside class="st-side">${live ? `<div class="st-side-h">Live chat</div><div class="comments live-chat st-chat" id="stcm"></div>` : `
+        <div class="field"><label>Title</label><input class="input" id="stTitle" value="${esc(title)}" placeholder="What is this live about?"></div>
+        <div class="field"><label>Post to</label><select class="select" id="stGroup">${(isStaff() ? '<option value="">Home feed (everyone)</option>' : '')}${S.groups.filter(g => g.my_status === 'active').map(g => `<option value="${g.id}" ${STUDIO.rec.group_id === g.id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></div>
+        <div class="st-tips"><b>Before you go live</b><ul><li>Check your light: face a window or lamp.</li><li>Use headphones to avoid echo.</li><li>Best for up to about 20 viewers at once. For bigger events use YouTube Live.</li><li>The live is not recorded. Your chat stays on the post.</li></ul></div>`}</aside></div>`
+  document.body.appendChild(o)
+  attachPreview()
+  if (live) { loadComments(STUDIO.post.id, '#stcm'); tickStudio() }
+  if (STUDIO.post && !live) { $('#stTitle', o).value = title; $('#stGroup', o).value = STUDIO.post.group_id || '' }
+}
+function tickStudio() { clearInterval(STUDIO.timer); STUDIO.timer = setInterval(() => { const e = $('#stTime'); if (!e) return; const s = Math.floor((Date.now() - STUDIO.t0) / 1000); e.textContent = (s >= 3600 ? Math.floor(s / 3600) + ':' : '') + pad(Math.floor(s / 60) % 60) + ':' + pad(s % 60) }, 1000) }
+async function studioGo() {
+  const title = $('#stTitle')?.value.trim(); if (!title) return toast('Give your live a title', true)
+  const rest = (STUDIO.rec.body || '').split('\n').slice(1).join('\n').trim()
+  const body = title + (rest ? '\n' + rest : '')
+  let p = STUDIO.post
+  if (p) { await safe(() => api.updatePost(p.id, { live_status: 'live', live_started_at: new Date().toISOString(), body })) ; p = await api.post(p.id) }
+  else p = await safe(() => api.createPost({ type: 'live', live_source: 'app', live_status: 'live', live_started_at: new Date().toISOString(), body, group_id: $('#stGroup')?.value || null, audience: STUDIO.rec.audience || 'everyone' }))
+  if (!p) return
+  STUDIO.post = p; STUDIO.t0 = Date.now(); S.posts.set(p.id, p); S.openComments.add(p.id)
+  await STUDIO.host.start(p.id)
+  toast('You are live')
+  renderStudio()
+}
+async function studioEnd() {
+  if (!confirm('End the live for everyone?')) return
+  STUDIO.host.stop(); clearInterval(STUDIO.timer)
+  if (STUDIO.post) await safe(() => api.updatePost(STUDIO.post.id, { live_status: 'ended' }))
+  const pid = STUDIO.post?.id
+  STUDIO.host = null; STUDIO.post = null; STUDIO.t0 = 0
+  $('#studio')?.remove(); $('#studioMini')?.remove()
+  toast('Live ended')
+  if (pid) refreshPost(pid)
+}
+window.addEventListener('beforeunload', (e) => { if (STUDIO.t0) { e.preventDefault(); e.returnValue = '' } })
+
+function appLiveStage(p) {
+  const hosting = STUDIO.post?.id === p.id && STUDIO.t0
+  const mine = p.author_id === S.me.id
+  if (hosting) return `<div class="vid app-live hosting"><div class="vid-center"><span class="ext-ico">${icon('live')}</span><b>You are live</b><button class="btn btn-light" data-a="stExpand">${icon('video')} Open studio</button></div></div>`
+  if (mine && !hosting) return `<div class="vid app-live"><div class="vid-center"><span class="ext-ico">${icon('live')}</span><b>Your live is not streaming</b><span class="small">Did the page reload? Pick up where you left off.</span><button class="btn btn-light" data-a="stResume" data-id="${p.id}">${icon('video')} Resume broadcast</button></div></div>`
+  return `<div class="vid app-live" data-live="${p.id}"><video playsinline autoplay muted></video>
+    <div class="al-over"><div class="vid-center"><span class="al-spin"></span><b class="al-msg">${S.route.page === 'post' ? 'Connecting to the live…' : 'Live now'}</b>${S.route.page === 'post' ? '' : `<button class="btn btn-light" data-a="watchLive" data-id="${p.id}">${icon('play')} Watch live</button>`}</div></div>
+    <button class="al-sound hidden" data-a="unmute">${icon('volume')} Tap for sound</button></div>`
+}
+function watchLive(postId) {
+  const box = document.querySelector(`.app-live[data-live="${postId}"]`); if (!box || VIEWERS.has(postId)) return
+  stopViewers(postId)
+  const video = box.querySelector('video'), over = box.querySelector('.al-over'), msg = box.querySelector('.al-msg')
+  box.querySelector('[data-a=watchLive]')?.remove()
+  const v = new LiveViewer(api, postId, video, { onState: (s) => {
+    if (s === 'playing') { over.classList.add('hidden'); box.querySelector('.al-sound').classList.toggle('hidden', !video.muted) }
+    if (s === 'waiting') { over.classList.remove('hidden'); msg.textContent = 'Waiting for the host to stream…' }
+    if (s === 'ended') { over.classList.remove('hidden'); msg.textContent = 'This live has ended'; box.querySelector('.al-spin')?.remove(); VIEWERS.delete(postId) }
+  } })
+  VIEWERS.set(postId, v); v.start()
+}
 
 // ------------------------------------------------------------------ reactions: fly-up, long press
 function popEmoji(el, e) {
@@ -1067,9 +1286,9 @@ function onboardingSteps(act) {
   return [
     { e: 'image', t: 'Add a profile photo', d: 'Help people put a face to your name.', done: !!S.me.avatar_url, a: 'editProfile', b: 'Add photo' },
     { e: 'people', t: 'Fill in your profile', d: S.me.role === 'learner' ? 'Add your course and a line about you.' : 'Add your role, team and a line about you.', done: !!((S.me.role === 'learner' ? S.me.course : S.me.job_title) && S.me.bio), a: 'editProfile', b: 'Edit profile' },
-    { e: 'groups', t: S.me.role === 'learner' ? 'Join your course group' : 'Join your team and course groups', d: 'Groups are where the conversations happen.', done: groups.some(g => ['class', 'team'].includes(g.kind) && g.auto_join !== 'everyone' && g.auto_join !== 'learners'), href: '#/groups', b: 'Browse groups' },
-    { e: 'megaphone', t: 'Read the welcome announcement', d: 'Tap "I have read this" so we know it reached you.', done: act.acks > 0, href: '#/', b: 'Find it' },
-    { e: 'like', t: 'React to a post', d: 'Hold the Like button to pick from 30 reactions.', done: act.reactions > 0, href: '#/', b: 'Go to feed' },
+    { e: 'groups', t: S.me.role === 'learner' ? 'Join your course group' : 'Join your team and course groups', d: 'Groups are where the conversations happen.', done: groups.some(g => ['class', 'team'].includes(g.kind) && g.auto_join !== 'everyone' && g.auto_join !== 'learners'), href: '/groups', b: 'Browse groups' },
+    { e: 'megaphone', t: 'Read the welcome announcement', d: 'Tap "I have read this" so we know it reached you.', done: act.acks > 0, href: '/', b: 'Find it' },
+    { e: 'like', t: 'React to a post', d: 'Hold the Like button to pick from 30 reactions.', done: act.reactions > 0, href: '/', b: 'Go to feed' },
     { e: 'comment', t: 'Say hello', d: 'Introduce yourself in CHT Community or comment on a post.', done: act.posts + act.comments > 0, a: 'compose', b: 'Write a post' },
     { e: 'award', t: 'Give your first shout-out', d: 'Recognise someone who made your day.', done: act.shoutouts > 0, a: 'compose', type: 'shoutout', b: 'Give a shout-out' },
   ]
@@ -1080,11 +1299,13 @@ async function getStartedCard() {
   const steps = onboardingSteps(act); const done = steps.filter(s => s.done).length
   if (done === steps.length) { api.updateProfile({ onboarded_at: new Date().toISOString() }).catch(() => {}); return '' }
   const pc = Math.round(done / steps.length * 100)
+  const next = steps.find(x => !x.done)
+  if (!S.obOpen) return `<div class="card ob-mini"><div class="ob-ring sm" style="--p:${pc}"><span>${done}/${steps.length}</span></div><div class="t"><b>Finish setting up</b><span>Next: ${next.t}</span></div>${next.href ? `<a class="btn btn-sm btn-outline" href="${next.href}">${next.b}</a>` : `<button class="btn btn-sm btn-outline" data-a="${next.a}" ${next.type ? `data-type="${next.type}"` : ''}>${next.b}</button>`}<button class="btn btn-sm btn-ghost" data-a="obOpen">All steps</button><button class="icon-btn" data-a="hideOnboard" aria-label="Hide">${icon('x')}</button></div>`
   return `<div class="card onboard"><div class="ob-h"><div class="ob-ring" style="--p:${pc}"><span>${done}/${steps.length}</span></div><div style="flex:1"><h3>Get started with CHT Connect</h3><p>${done ? 'Nice work. A few more steps and you are all set.' : 'Seven quick steps to set yourself up.'}</p></div>
     <button class="icon-btn" data-a="hideOnboard" aria-label="Hide" title="Hide">${icon('x')}</button></div>
     <div class="ob-list">${[...steps.filter(s => !s.done), ...steps.filter(s => s.done)].map((s, i) => `<div class="ob-step ${s.done ? 'done hidden' : ''}"><span class="ob-e">${icon(s.e)}</span><span class="t"><b>${s.t}</b><span>${s.d}</span></span>
       ${s.done ? `<span class="ob-tick">${icon('check')}</span>` : s.href ? `<a class="btn btn-sm btn-outline" href="${s.href}">${s.b}</a>` : `<button class="btn btn-sm btn-outline" data-a="${s.a}" ${s.type ? `data-type="${s.type}"` : ''}>${s.b}</button>`}</div>`).join('')}</div>
-    <div class="ob-f">${done ? `<button data-a="obShow" style="color:var(--teal-3);font-weight:600;margin-right:16px">${icon('check', 'style="width:14px;height:14px;vertical-align:-2px"')} ${done} done, show</button>` : ''}<a href="#/guides">${icon('book', 'style="width:15px;height:15px;vertical-align:-3px"')} Read the CHT Connect guide</a></div></div>`
+    <div class="ob-f">${done ? `<button data-a="obShow" style="color:var(--teal-3);font-weight:600;margin-right:16px">${icon('check', 'style="width:14px;height:14px;vertical-align:-2px"')} ${done} done, show</button>` : ''}<a href="/guides">${icon('book', 'style="width:15px;height:15px;vertical-align:-3px"')} Read the CHT Connect guide</a></div></div>`
 }
 // Tour illustrations: CHT line art on deep teal (white strokes, small mint accents)
 const L = 'stroke="#f0fffe" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"'
@@ -1180,10 +1401,10 @@ async function pageGuides(main) {
   const g = GUIDES.find(x => x.id === S.route.id)
   if (!g) {
     main.innerHTML = `<div class="feed"><div class="guide-hero"><div class="lab"><span class="bar"></span>Resource centre</div><h1>Get the most out of CHT Connect</h1><p>Short guides for learners, staff and group admins.</p><div class="hero-art">${TOUR_ART[1]}</div></div>
-      <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr))">${GUIDES.map(x => `<a class="card guide-card-l" href="#/guides/${x.id}"><span class="gi">${icon(x.e)}</span><h4>${x.t}</h4><p>${x.d}</p><span class="go">Read guide ${icon('chevronL', 'style="transform:rotate(180deg);width:14px;height:14px"')}</span></a>`).join('')}</div></div>`
+      <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr))">${GUIDES.map(x => `<a class="card guide-card-l" href="/guides/${x.id}"><span class="gi">${icon(x.e)}</span><h4>${x.t}</h4><p>${x.d}</p><span class="go">Read guide ${icon('chevronL', 'style="transform:rotate(180deg);width:14px;height:14px"')}</span></a>`).join('')}</div></div>`
     return
   }
-  main.innerHTML = `<div class="feed"><a href="#/guides" class="small" style="color:var(--teal-3);font-weight:600">${icon('chevronL', 'style="width:14px;height:14px;vertical-align:-2px"')} All guides</a>
+  main.innerHTML = `<div class="feed"><a href="/guides" class="small" style="color:var(--teal-3);font-weight:600">${icon('chevronL', 'style="width:14px;height:14px;vertical-align:-2px"')} All guides</a>
     <div class="guide-hero sm"><span class="gi lg">${icon(g.e)}</span><div><h1>${g.t}</h1><p>${g.d}</p></div></div>
     ${g.steps.map((s, i) => `<div class="card guide-step"><span class="num">${i + 1}</span><span class="ge">${icon(s[0])}</span><div><h3>${s[1]}</h3><p>${s[2]}</p></div></div>`).join('')}</div>`
 }
@@ -1215,6 +1436,13 @@ function openAppearance() {
 }
 
 // ------------------------------------------------------------------ boot
+S.unseen = {}
+const unseenFor = (gid) => S.unseen[gid || ''] || 0
+const homeUnseen = () => unseenFor(null) + myGroups().reduce((t, g) => t + unseenFor(g.id), 0)
+async function refreshUnseen() {
+  const rows = await api.unseen().catch(() => []); S.unseen = {}; rows.forEach(r => S.unseen[r.group_id || ''] = r.n)
+  if ($('#left') && S.me?.status === 'active') { $('#left').innerHTML = leftNav(); const h = $('.topnav a[href="/"]'); if (h) { h.querySelector('.dot.new')?.remove(); const n = homeUnseen(); if (n) h.insertAdjacentHTML('beforeend', `<span class="dot new">${n > 99 ? '99+' : n}</span>`) } }
+}
 async function loadGroups() { S.groups = await api.groups().catch(() => []) }
 async function refreshCounts() {
   const [n, c] = await Promise.all([api.notifications().catch(() => []), api.chats().catch(() => [])])
@@ -1223,8 +1451,8 @@ async function refreshCounts() {
   if (S.me?.status === 'active' && $('#top')) {
     const r = S.route
     $$('.topright .icon-btn .dot, .topnav .dot, .bottom-nav .dot, .nav .dot').forEach(d => d.remove())
-    if (S.notifUnread) { $('.topright [data-a=notifPanel]')?.insertAdjacentHTML('beforeend', `<span class="dot">${S.notifUnread > 99 ? '99+' : S.notifUnread}</span>`); $('.bottom-nav a[href="#/notifications"]')?.insertAdjacentHTML('beforeend', `<span class="dot">${S.notifUnread}</span>`); $('.nav a[href="#/notifications"]')?.insertAdjacentHTML('beforeend', `<span class="dot count">${S.notifUnread}</span>`) }
-    if (S.chatUnread) { $$('a[href="#/chats"]').forEach(a => a.insertAdjacentHTML('beforeend', a.closest('.nav') ? `<span class="dot count">${S.chatUnread}</span>` : `<span class="dot">${S.chatUnread}</span>`)) }
+    if (S.notifUnread) { $('.topright [data-a=notifPanel]')?.insertAdjacentHTML('beforeend', `<span class="dot">${S.notifUnread > 99 ? '99+' : S.notifUnread}</span>`); $('.bottom-nav a[href="/notifications"]')?.insertAdjacentHTML('beforeend', `<span class="dot">${S.notifUnread}</span>`); $('.nav a[href="/notifications"]')?.insertAdjacentHTML('beforeend', `<span class="dot count">${S.notifUnread}</span>`) }
+    if (S.chatUnread) { $$('a[href="/chats"]').forEach(a => a.insertAdjacentHTML('beforeend', a.closest('.nav') ? `<span class="dot count">${S.chatUnread}</span>` : `<span class="dot">${S.chatUnread}</span>`)) }
     document.title = (S.notifUnread + S.chatUnread ? `(${S.notifUnread + S.chatUnread}) ` : '') + 'CHT Connect'
   }
 }
@@ -1235,16 +1463,25 @@ async function boot() {
   if (S.me.status !== 'active') return route()
   ;[S.settings] = await Promise.all([api.settings().catch(() => ({})), loadGroups(), loadEmoji()])
   if (!new URLSearchParams(location.search).get('theme')) applyTheme(myTheme() || S.settings.theme || 'teal')
-  await refreshCounts()
+  await Promise.all([refreshCounts(), refreshUnseen()])
   api.live({
     onNotification: (n) => { refreshCounts(); if (n.type === 'shoutout') toast('You got a shout-out! 🎉') },
-    onComment: (c) => { if (S.openComments.has(c.post_id) && $('#cm-' + c.post_id)) loadComments(c.post_id) },
+    onPost: (p) => {
+      if (p.author_id === S.me.id) return
+      setTimeout(refreshUnseen, 800)
+      if (S.route.page !== 'home') return
+      S.pendingNew = (S.pendingNew || 0) + 1
+      let pill = $('#newPill'); if (!pill) { pill = document.createElement('button'); pill.id = 'newPill'; pill.className = 'new-pill'; pill.onclick = () => { window.scrollTo({ top: 0, behavior: 'smooth' }); route() }; document.body.appendChild(pill) }
+      pill.innerHTML = `${icon('chevronL', 'style="transform:rotate(90deg)"')} ${S.pendingNew} new post${S.pendingNew === 1 ? '' : 's'}`
+    },
+    onComment: (c) => { if (S.openComments.has(c.post_id) && $('#cm-' + c.post_id)) loadComments(c.post_id); if (STUDIO.post?.id === c.post_id && $('#stcm')) loadComments(c.post_id, '#stcm') },
     onMessage: (m) => { if (S.route.page === 'chats' && m.chat_id === S.chatId) { renderMessages(); api.readChat(m.chat_id) } else refreshCounts(); if (S.route.page === 'chats' && !S.route.id) route() },
   })
   route()
   let seen = false; try { seen = !!localStorage.getItem('cht-connect-tour-' + S.me.id) } catch { }
   if (!S.me.onboarded_at && !seen && !new URLSearchParams(location.search).has('notour')) setTimeout(openTour, 600)
 }
-window.addEventListener('hashchange', route)
-api.onAuth((ev) => { if (ev === 'PASSWORD_RECOVERY') { location.hash = '#/reset'; renderReset() } else if (ev === 'SIGNED_IN' && !S.me) boot() })
+window.addEventListener('popstate', route)
+upgradeOldLink()
+api.onAuth((ev) => { if (ev === 'PASSWORD_RECOVERY') { history.replaceState({}, '', '/reset'); renderReset() } else if (ev === 'SIGNED_IN' && !S.me) boot() })
 boot()

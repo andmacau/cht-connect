@@ -58,7 +58,7 @@ function supabaseApi() {
       err(error); return data
     },
     async magicLink(email) { const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin, shouldCreateUser: false } }); err(error) },
-    async resetPassword(email) { const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/#/reset' }); err(error) },
+    async resetPassword(email) { const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/reset' }); err(error) },
     async setPassword(password) { const { error } = await sb.auth.updateUser({ password }); err(error) },
     async signOut() { if (channel) sb.removeChannel(channel); await sb.auth.signOut() },
 
@@ -113,6 +113,12 @@ function supabaseApi() {
       const { data, error } = await sb.from('comment_reactions').select(`type, user:profiles(${PROFILE_COLS})`).eq('comment_id', commentId); err(error); return data
     },
     async markBest(postId, commentId) { const { error } = await sb.from('posts').update({ best_comment_id: commentId }).eq('id', postId); err(error) },
+    async seenIds(ids) {
+      if (!ids.length) return new Set()
+      const { data } = await sb.from('post_views').select('post_id').eq('user_id', uid).in('post_id', ids)
+      return new Set((data || []).map(r => r.post_id))
+    },
+    async unseen() { const { data } = await sb.rpc('unseen_counts'); return data || [] },
     async view(ids) { if (!ids.length) return; await sb.from('post_views').upsert(ids.map(post_id => ({ post_id, user_id: uid })), { onConflict: 'post_id,user_id', ignoreDuplicates: true }) },
     async activity() { const { data, error } = await sb.rpc('my_activity'); err(error); return data },
     async ack(postId) { const { error } = await sb.from('acknowledgements').upsert({ post_id: postId, user_id: uid }); err(error) },
@@ -196,6 +202,14 @@ function supabaseApi() {
         .subscribe()
     },
 
+    // Live video signalling over Supabase Realtime broadcast + presence
+    signal(postId, role, onEvent, onPresence) {
+      const ch = sb.channel('live:' + postId, { config: { broadcast: { self: false }, presence: { key: uid + ':' + Math.random().toString(36).slice(2, 7) } } })
+      ch.on('broadcast', { event: 'sig' }, ({ payload }) => onEvent(payload.t, payload))
+      ch.on('presence', { event: 'sync' }, () => onPresence && onPresence(Object.values(ch.presenceState()).flat()))
+      const ready = new Promise(res => ch.subscribe(st => { if (st === 'SUBSCRIBED') { ch.track({ role, user: uid }); res() } }))
+      return { ready, send: (t, payload = {}) => ch.send({ type: 'broadcast', event: 'sig', payload: { ...payload, t } }), close: () => { try { ch.untrack(); sb.removeChannel(ch) } catch { } } }
+    },
     async report(postId, commentId, reason) {
       const { error } = await sb.from('reports').insert({ post_id: postId || null, comment_id: commentId || null, reporter_id: uid, reason }); err(error)
     },
@@ -282,7 +296,9 @@ function demoApi() {
   ;['tom', 'mei', 'andrew'].forEach(u => addM('g-bar', u, u === 'tom' ? 'admin' : 'member'))
   addM('g-learn', 'lucia', 'admin')
 
-  const post = (o) => { const p = { id: id(), audience: 'everyone', type: 'update', body: '', media: [], poll_options: [], require_ack: false, pinned: false, hidden: false, group_id: null, created_at: ago(1), ...o }; db.posts.push(p); return p }
+  const post = (o) => { const p = { id: o.id || id(), audience: 'everyone', type: 'update', body: '', media: [], poll_options: [], require_ack: false, pinned: false, hidden: false, group_id: null, created_at: ago(1), ...o }; db.posts.push(p); return p }
+  const pImp = post({ author_id: 'warrick', type: 'announcement', priority: 'important', require_ack: true, pinned: true, created_at: ago(1.5),
+    body: 'Campus closure: Monday 22/12/2026\nLevel 3 at 28 Elizabeth Street is closed on Monday for electrical works. All Monday classes move online. Your trainer will email your Teams link by Friday.' })
   const p1 = post({ author_id: 'andrew', type: 'announcement', require_ack: true, pinned: true, created_at: ago(20),
     body: 'Welcome to CHT Connect!\n\nThis is our new home for news, shout-outs and staying in touch, for staff and learners alike. Have a look around, update your profile photo and join the groups for your course.\n\nPlease read the community guidelines and tap "I have read this" below so we know it has reached you.' })
   const p2 = post({ author_id: 'warrick', type: 'shoutout', shoutout_to: 'sophie', badge: 'above', created_at: ago(5), group_id: 'g-staff', audience: 'staff',
@@ -303,9 +319,11 @@ function demoApi() {
     body: '2025 Standards refresher (30 minutes)\nQuick run through of the Outcome Standards changes before the new year. Bring your questions.' })
   const v1 = post({ author_id: 'lucia', type: 'video', group_id: 'g-cook', created_at: ago(12), link_url: 'https://www.youtube.com/watch?v=G-Fg7l7G1zw',
     body: 'Knife skills refresher before Monday\nWatch this before our practical on Monday. Focus on the claw grip and keeping your knife on the board. We will do brunoise and julienne in class 🔪' })
-  const lv = post({ author_id: 'andrew', type: 'live', live_status: 'live', created_at: ago(0.3), live_started_at: ago(0.3), link_url: 'https://www.youtube.com/live/G-Fg7l7G1zw',
+  const appLive = post({ id: 'live-kitchen', author_id: 'andrew', type: 'live', live_source: 'app', live_status: 'live', created_at: ago(0.1), live_started_at: ago(0.1), group_id: null,
+    body: 'Live from the CHT kitchen\nChristmas canapés with the Commercial Cookery crew. Ask questions in the chat 🎄' })
+  const lv = post({ author_id: 'andrew', type: 'live', live_source: 'youtube', live_status: 'ended', created_at: ago(30), live_started_at: ago(30), link_url: 'https://www.youtube.com/live/G-Fg7l7G1zw',
     body: 'CHT end of year town hall\nWrapping up 2026 and what is coming in 2027 for CHT and Tiki. Questions in the live chat please, we will answer as many as we can.' })
-  const lsch = post({ author_id: 'tom', type: 'live', live_status: 'scheduled', group_id: 'g-bar', created_at: ago(20), event_start: ahead(1, 15), link_url: 'https://www.youtube.com/live/G-Fg7l7G1zw',
+  const lsch = post({ author_id: 'tom', type: 'live', live_source: 'facebook', live_status: 'scheduled', group_id: 'g-bar', created_at: ago(20), event_start: ahead(1, 15), link_url: 'https://www.facebook.com/CHTMelbourne/videos/1234567890/',
     body: 'Live masterclass: three classic sours\nWhisky, amaretto and pisco sours with Tom. Bring a shaker if you have one at home.' })
   const r = (p, u, t = 'like') => db.reactions.push({ post_id: p.id, user_id: u, type: t, created_at: ago(1) })
   ;['warrick', 'sophie', 'marnie', 'lucia', 'priya', 'jack', 'mei'].forEach((u, i) => r(p1, u, ['like', 'celebrate', 'love', 'thanks', 'celebrate', 'like', 'praise'][i]))
@@ -327,14 +345,15 @@ function demoApi() {
   p10.best_comment_id = ct.id
   db.creacts.push({ comment_id: ct.id, user_id: 'mei', type: 'thanks' }, { comment_id: ct.id, user_id: 'andrew', type: 'agree' })
   c(p3, 'priya', 'Thank you chef!! 😊', 7)
-  ;[['warrick', 'Great turnout, thanks everyone for joining 👋', 0.25], ['sophie', 'Can we get the slides afterwards?', 0.2], ['priya', 'Hello from the Commercial Cookery class! 🧑‍🍳', 0.15], ['tom', 'Bar crew is watching too 🍸', 0.1], ['marnie', 'Love the 2027 calendar, very organised', 0.05]].forEach(([u, b, h]) => c(lv, u, b, h))
-  ;['priya', 'jack', 'mei', 'warrick', 'sophie', 'marnie', 'lucia', 'tom', 'matthew', 'sam'].forEach(u => r(lv, u, ['like', 'love', 'celebrate', 'like', 'thanks', 'love', 'like', 'celebrate', 'like', 'excited'][Math.floor(Math.random() * 10)]))
+  ;[['warrick', 'Those canapés look amazing 👋', 0.09], ['sophie', 'Can we get the recipe card afterwards?', 0.085], ['priya', 'Hello from the Commercial Cookery class! 🧑‍🍳', 0.08], ['tom', 'Bar crew is watching too 🍸', 0.06], ['marnie', 'Save me one of those 😄', 0.04]].forEach(([u, b, h]) => c(appLive, u, b, h))
+  ;['priya', 'jack', 'mei', 'warrick', 'sophie', 'marnie', 'lucia', 'tom', 'matthew', 'sam'].forEach(u => r(appLive, u, ['like', 'love', 'celebrate', 'like', 'thanks', 'love', 'like', 'celebrate', 'like', 'excited'][Math.floor(Math.random() * 10)]))
   ;['priya', 'jack', 'sam'].forEach(u => r(v1, u, 'like')); r(v1, 'mei', 'brain')
   ;['mei', 'andrew'].forEach(u => db.rsvps.push({ post_id: lsch.id, user_id: u, status: 'going' }))
   for (let i = 0; i < 24; i++) db.views.push({ post_id: lv.id, user_id: 'x' + i })
-  const liveChat = [['jack', 'Is the Bar and Barista course running in January?'], ['sam', 'Congrats on the audit result! 🎉'], ['mei', 'Thank you Andrew 🙏'], ['lucia', 'Great year team ❤️'], ['priya', 'Can learners come to the end of year lunch? 😄']]
+  for (let i = 0; i < 9; i++) db.views.push({ post_id: appLive.id, user_id: 'z' + i })
+  const liveChat = [['jack', 'What goes in the blini batter?'], ['sam', 'Love the plating 🎉'], ['mei', 'Thank you chef 🙏'], ['lucia', 'Great work everyone ❤️'], ['priya', 'Can we make these in class next week? 😄']]
   let li = 0
-  setInterval(() => { if (li >= liveChat.length || lv.live_status !== 'live') return; const [u, b] = liveChat[li++]; const cm = c(lv, u, b, 0); cm.created_at = new Date().toISOString(); db.views.push({ post_id: lv.id, user_id: 'y' + li }); live.onComment && live.onComment(cm) }, 7000)
+  setInterval(() => { if (li >= liveChat.length || appLive.live_status !== 'live') return; const [u, b] = liveChat[li++]; const cm = c(appLive, u, b, 0); cm.created_at = new Date().toISOString(); db.views.push({ post_id: appLive.id, user_id: 'y' + li }); live.onComment && live.onComment(cm) }, 7000)
 
   const ch1 = { id: 'c1', is_group: false, name: null, created_at: ago(30), last_message_at: ago(1) }
   const ch2 = { id: 'c2', is_group: false, name: null, created_at: ago(60), last_message_at: ago(20) }
@@ -349,7 +368,7 @@ function demoApi() {
   m('c2', 'andrew', 'Cheers, looking now.', 20)
 
   const n = (u, actor, type, text, h, post_id, read) => db.notifications.push({ id: id(), user_id: u, actor_id: actor, type, text, post_id, created_at: ago(h), read_at: read ? ago(h) : null })
-  n('priya', 'andrew', 'live', 'is live now', 0.3, lv.id)
+  n('priya', 'andrew', 'live', 'is live now', 0.1, appLive.id)
   n('andrew', 'sophie', 'comment', 'commented on your post', 0.6, p1.id)
   n('andrew', 'ana', 'signup', 'is waiting for approval to join CHT Connect', 1.2)
   n('andrew', 'warrick', 'reaction', 'reacted to your post', 2, p8.id); db.notifications[db.notifications.length - 1].emoji = 'praise'
@@ -360,6 +379,7 @@ function demoApi() {
   db.reports.push({ id: id(), post_id: p10.id, comment_id: null, reporter_id: 'jack', reason: 'Spam or off topic', status: 'open', created_at: ago(1) })
 
   let me = 'andrew'
+  try { const sv = sessionStorage.getItem('cht-demo-user'); if (sv) me = sv } catch { }
   const prof = (u) => db.profiles.find(x => x.id === u) || null
   const meP = () => prof(me)
   const isStaff = () => ['staff', 'admin'].includes(meP().role)
@@ -385,7 +405,7 @@ function demoApi() {
   const api = {
     mode: 'demo',
     demoUsers: () => db.profiles.filter(p => p.status === 'active').map(p => ({ id: p.id, name: p.full_name, role: p.role })),
-    switchUser(u) { me = u },
+    switchUser(u) { me = u; try { sessionStorage.setItem('cht-demo-user', u) } catch { } },
     async session() { return wait(meP()) },
     onAuth() {},
     async signIn() {}, async signUp() { return {} }, async magicLink() {}, async resetPassword() {}, async setPassword() {},
@@ -429,6 +449,8 @@ function demoApi() {
     async reactComment(cid, type) { db.creacts = db.creacts.filter(r => !(r.comment_id === cid && r.user_id === me)); if (type) db.creacts.push({ comment_id: cid, user_id: me, type }) },
     async commentReactors(cid) { return wait(db.creacts.filter(r => r.comment_id === cid).map(r => ({ type: r.type, user: prof(r.user_id) }))) },
     async markBest(pid, cid) { db.posts.find(p => p.id === pid).best_comment_id = cid },
+    async seenIds(ids) { const old = new Date(now - 26 * 36e5).toISOString(); return new Set(ids.filter(pid => { const p = db.posts.find(x => x.id === pid); return p && (p.created_at < old || p.author_id === me || db.views.some(v => v.post_id === pid && v.user_id === me)) })) },
+    async unseen() { const old = new Date(now - 26 * 36e5).toISOString(); const m = {}; db.posts.filter(canSee).filter(p => p.created_at >= old && p.author_id !== me && !db.views.some(v => v.post_id === p.id && v.user_id === me)).forEach(p => { m[p.group_id || ''] = (m[p.group_id || ''] || 0) + 1 }); return Object.entries(m).map(([g, n]) => ({ group_id: g || null, n })) },
     async view(ids) { ids.forEach(post_id => { if (!db.views.some(v => v.post_id === post_id && v.user_id === me)) db.views.push({ post_id, user_id: me }) }) },
     async activity() { return wait({ posts: db.posts.filter(p => p.author_id === me).length, comments: db.comments.filter(c => c.author_id === me).length, reactions: db.reactions.filter(r => r.user_id === me).length, shoutouts: db.posts.filter(p => p.author_id === me && p.type === 'shoutout').length, acks: db.acks.filter(a => a.user_id === me).length }) },
     async addComment(pid, body, parent) {
@@ -500,6 +522,14 @@ function demoApi() {
     async readNotifications(ids) { db.notifications.filter(x => x.user_id === me && !x.read_at && (!ids || ids.includes(x.id))).forEach(x => x.read_at = new Date().toISOString()) },
     live(h) { Object.assign(live, h) },
 
+    signal(postId, role, onEvent, onPresence) {
+      const bc = new BroadcastChannel('cht-live-' + postId); const me2 = me + ':' + Math.random().toString(36).slice(2, 7)
+      const peers = new Map()
+      bc.onmessage = (m) => { const d = m.data; if (d.t === '__presence') { if (d.gone) peers.delete(d.key); else peers.set(d.key, d.p); onPresence && onPresence([...peers.values()]); if (!d.gone && !d.reply) bc.postMessage({ t: '__presence', key: me2, p: { role, user: me }, reply: true }); return } onEvent(d.t, d) }
+      peers.set(me2, { role, user: me })
+      bc.postMessage({ t: '__presence', key: me2, p: { role, user: me } })
+      return { ready: Promise.resolve(), send: (t, payload = {}) => bc.postMessage({ ...payload, t }), close: () => { bc.postMessage({ t: '__presence', key: me2, gone: true }); bc.close() } }
+    },
     async report(pid, cid, reason) { db.reports.push({ id: id(), post_id: pid, comment_id: cid, reporter_id: me, reason, status: 'open', created_at: new Date().toISOString() }) },
     async reports() {
       return wait(db.reports.map(r => ({ ...r, reporter: prof(r.reporter_id), post: r.post_id ? db.posts.find(p => p.id === r.post_id) : null, comment: r.comment_id ? db.comments.find(c => c.id === r.comment_id) : null })).sort((a, b) => b.created_at.localeCompare(a.created_at)))

@@ -9,7 +9,7 @@ function resolve(e) {
   for (const k of [c, c.replace(/-fe0f/g, ''), c + '-fe0f']) if (LOCAL.has(k) || (CODES && CODES.has(k))) return k
   return null
 }
-export const emojiUrl = (code) => (LOCAL.has(code) ? 'assets/emoji/' : CDN) + code + '.svg'
+export const emojiUrl = (code) => (LOCAL.has(code) ? '/assets/emoji/' : CDN) + code + '.svg'
 export const fluent = (e, cls = 'emj', alt) => {
   const k = resolve(e)
   return k ? `<img class="${cls}" src="${emojiUrl(k)}" alt="${alt || e}" draggable="false" onerror="this.replaceWith(document.createTextNode(this.alt))">` : e
@@ -28,7 +28,7 @@ export const rx = (k) => REACTIONS.find(r => r.k === (LEGACY[k] || k)) || REACTI
 
 export async function loadEmoji() {
   if (CODES) return
-  if (!loading) loading = fetch('assets/emoji-data.json').then(r => r.json()).then(d => { CODES = new Set(d.codes); LIST = d.list }).catch(() => { CODES = new Set(); LIST = [] })
+  if (!loading) loading = fetch('/assets/emoji-data.json').then(r => r.json()).then(d => { CODES = new Set(d.codes); LIST = d.list }).catch(() => { CODES = new Set(); LIST = [] })
   return loading
 }
 

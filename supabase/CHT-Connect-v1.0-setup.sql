@@ -794,3 +794,13 @@ select * from (values
   ('Jobs Board', 'Hospitality jobs and work placement opportunities shared by CHT.', 'open', 'everyone', 'interest', 'admins', 'everyone', '#235a7a')
 ) as v(name, description, privacy, audience, kind, posting, auto_join, colour)
 where not exists (select 1 from public.groups);
+
+-- ---------------------------------------------------------------------
+-- Lock down function access (nothing callable signed out; trigger
+-- functions not callable at all)
+-- ---------------------------------------------------------------------
+revoke execute on all functions in schema public from public, anon;
+revoke execute on function public.handle_new_user(), public.protect_profile(), public.handle_new_group(),
+  public.check_post(), public.notify_post(), public.notify_comment(), public.notify_reaction(),
+  public.notify_membership(), public.touch_chat() from authenticated;
+alter default privileges in schema public revoke execute on functions from public, anon;

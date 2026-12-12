@@ -1,0 +1,17 @@
+# CHT Connect
+
+Staff and learner social network for Complete Hospitality Training. Workplace-style: home feed, groups, shout-outs, events, polls, announcements with read receipts, chats, notifications and an admin centre.
+
+- Front end: static files (no build), deployed by Netlify from this repo.
+- Back end: Supabase project **CHT-Connect** (`fhobnqrxyhxpgabbadqy`). Full setup SQL in `supabase/`.
+- Demo mode: add `?demo=1` to the URL to try it with sample data (nothing is saved).
+
+## Accounts
+- `andrew@cht.edu.au` signs up as the admin.
+- Any `@cht.edu.au` email signs up as staff and is live straight away.
+- Everyone else signs up as a learner and waits for approval in Admin centre (unless auto approve is turned on in Settings).
+
+## Version history
+| Version | Date | Author | Change |
+|---|---|---|---|
+| 1.0 | 12/12/2026 | Andrew Macpherson | First release |

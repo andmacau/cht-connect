@@ -1,5 +1,5 @@
 -- =====================================================================
--- CHT Connect v1.3 : full Supabase setup (v1.0 setup, v1.1 and v1.3 updates) (v1.0 setup followed by the v1.1 update)
+-- CHT Connect v1.3 : full Supabase setup (v1.0 setup, then the v1.1 and v1.3 updates)
 -- Staff and learner social network for Complete Hospitality Training
 -- Run once on a fresh project (CHT-Connect). Safe to re-run: policies
 -- and functions are replaced, tables are only created if missing.

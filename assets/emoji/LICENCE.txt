@@ -1,1 +1,1 @@
-Fluent Emoji 3D (c) Microsoft, MIT licence, via @lobehub/fluent-emoji-3d
+Fluent Emoji Flat (c) Microsoft, MIT licence, via @lobehub/fluent-emoji-flat

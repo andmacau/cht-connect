@@ -688,3 +688,58 @@ a.mention:hover,a.tag:hover{text-decoration:underline!important}
   .shout .to .n{padding-right:30px}
   .actions button span{font-size:13px}
 }
+
+/* =================== v1.2: refined look (flat emoji, line art) =================== */
+.c-photo{color:#2f7d5b}.c-shoutout{color:#a8741a}.c-event{color:#b4232c}.c-poll{color:#3b5bab}.c-question{color:#235a7a}.c-announcement{color:var(--teal)}
+.composer .acts button span svg{width:19px;height:19px;display:block}
+.rx-pick button .emj{width:34px;height:34px}
+.rx-pick button:hover .emj{transform:scale(1.3) translateY(-5px)}
+.rx-grid button .emj{width:28px;height:28px}
+.actions .rx-btn .btn-emj{width:20px;height:20px}
+.rx-stack .e{background:#fff}
+.rx-stack .e .emj{width:16px;height:16px}
+.rx-stack.comment .e .emj{width:14px;height:14px}
+.ep-e img{width:26px;height:26px}
+/* shout-out medallion */
+.shout .shout-badge{display:none}
+.shout .medal{position:absolute;right:22px;top:20px;width:64px;height:84px;z-index:1}
+.shout .medal .disc{position:absolute;top:0;left:0;width:64px;height:64px;border-radius:50%;background:#f0fffe;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 4px rgba(240,255,254,.14),0 0 0 5px rgba(94,252,219,.35),0 10px 24px rgba(0,0,0,.25);z-index:2}
+.shout .medal .disc .emj{width:34px;height:34px;margin:0}
+.shout .medal .rib{position:absolute;left:18px;top:46px;width:28px;height:36px;background:linear-gradient(90deg,rgba(240,255,254,.22) 0 50%,rgba(240,255,254,.14) 50%);clip-path:polygon(0 0,100% 0,100% 100%,50% 78%,0 100%);z-index:1}
+.shout .to .n{padding-right:70px}
+.shout .q .emj{width:1em;height:1em;vertical-align:-.15em}
+/* onboarding */
+.ob-step .ob-e{width:38px;height:38px;border-radius:12px;background:var(--mint-soft);color:var(--teal);display:flex;align-items:center;justify-content:center;flex:none}
+.ob-step .ob-e svg{width:19px;height:19px}
+.ob-step.done .ob-e{filter:none;opacity:.55;background:var(--line-2);color:var(--muted)}
+/* tour line art */
+.tour-art{height:240px}
+.tour-svg{width:100%;height:100%;position:relative;z-index:1}
+.tour-svg .fl1{animation:floatA 5s ease-in-out infinite}
+.tour-svg .fl2{animation:floatA 4.2s ease-in-out infinite .4s}
+.tour-svg .fl3{animation:floatA 4.6s ease-in-out infinite .9s}
+.tour-svg>*{animation:fadeUp .5s cubic-bezier(.3,1.3,.6,1) both}
+@keyframes floatA{50%{transform:translateY(-5px)}}
+@keyframes fadeUp{from{opacity:0;transform:translateY(10px)}}
+.tour-rx{position:absolute;z-index:2;left:50%;top:92px;transform:translateX(-62%);background:#fff;border-radius:999px;padding:7px 10px;display:flex;gap:6px;box-shadow:0 12px 30px rgba(0,0,0,.3)}
+.tour-rx span{animation:rxIn .4s cubic-bezier(.3,1.6,.6,1) both}
+.tour-rx .emj{width:34px;height:34px;margin:0}
+.tour-emojis{display:none}
+/* guides */
+.gi{width:44px;height:44px;border-radius:12px;background:var(--mint-soft);color:var(--teal);display:flex;align-items:center;justify-content:center}
+.gi svg{width:22px;height:22px}
+.gi.lg{width:64px;height:64px;border-radius:16px;background:rgba(240,255,254,.1);color:#f0fffe;flex:none}
+.gi.lg svg{width:30px;height:30px}
+.guide-hero .hero-emojis{display:none}
+.guide-hero .hero-art{position:absolute;right:-30px;top:-10px;width:300px;height:180px;opacity:.85;pointer-events:none}
+.guide-hero .hero-art svg{width:100%;height:100%}
+.guide-hero h1,.guide-hero p,.guide-hero .lab{position:relative;z-index:1;max-width:60%}
+.guide-step .ge{width:40px;height:40px;border-radius:12px;background:var(--mint-soft);color:var(--teal);display:flex;align-items:center;justify-content:center;flex:none}
+.guide-step .ge svg{width:20px;height:20px}
+@media (max-width:860px){
+  .shout .medal{transform:scale(.7);transform-origin:top right;right:12px;top:12px}
+  .shout .to .n{padding-right:40px}
+  .guide-hero .hero-art{display:none}
+  .guide-hero h1,.guide-hero p,.guide-hero .lab{max-width:none}
+  .tour-rx{transform:translateX(-50%) scale(.85)}
+}

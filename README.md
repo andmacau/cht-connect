@@ -4,7 +4,7 @@ Staff and learner social network for Complete Hospitality Training. Workplace-st
 
 - Front end: static files (no build), deployed by Netlify from this repo.
 - Back end: Supabase project **CHT-Connect** (`fhobnqrxyhxpgabbadqy`). Full setup SQL in `supabase/`.
-- Emoji: Microsoft Fluent 3D emoji (MIT licence). Reaction and badge images are bundled in `assets/emoji`; the rest load from jsDelivr.
+- Emoji: Microsoft Fluent flat emoji (MIT licence), used for reactions, badges and typed emoji only. Reaction and badge images are bundled in `assets/emoji`; the rest load from jsDelivr.
 - Demo mode: add `?demo=1` to the URL to try it with sample data (nothing is saved).
 
 ## Accounts
@@ -17,3 +17,4 @@ Staff and learner social network for Complete Hospitality Training. Workplace-st
 |---|---|---|---|
 | 1.0 | 12/12/2026 | Andrew Macpherson | First release |
 | 1.1 | 12/12/2026 | Andrew Macpherson | Viva Engage style reactions (30, Fluent 3D emoji), comment reactions, emoji picker, @mentions, #topics, Q and A best answers, Seen by counts, Workplace style onboarding checklist, welcome tour and guides |
+| 1.2 | 12/12/2026 | Andrew Macpherson | Refined look: flat Fluent emoji instead of 3D, line icons in the menu, composer, checklist and guides, CHT line illustrations for the welcome tour, shout-out badge medallion |

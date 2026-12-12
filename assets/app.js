@@ -204,8 +204,7 @@ function demoBar() {
 }
 function leftNav() {
   const r = S.route
-  const NE = { home: '🏠', bell: '🔔', chat: '💬', groups: '👥', people: '🙋', calendar: '📅', award: '🏆', bookmark: '📌', shield: '💼', book: '📚' }
-  const item = (k, h, i, l, extra = '') => `<a href="${h}" class="${r.page === k ? 'active' : ''}"><span class="ico fl">${fluent(NE[i] || '⭐', 'emj')}</span>${l}${extra}</a>`
+  const item = (k, h, i, l, extra = '') => `<a href="${h}" class="${r.page === k ? 'active' : ''}"><span class="ico">${icon(i)}</span>${l}${extra}</a>`
   const gs = myGroups()
   return `<nav class="nav">
     <a href="#/u/${S.me.id}" class="${r.page === 'u' && r.id === S.me.id ? 'active' : ''}">${avatar(S.me, 36)}<span>${esc(S.me.full_name)}</span></a>
@@ -243,8 +242,8 @@ async function renderRight() {
   const today = new Date(); const soon = people.filter(p => p.birthday).map(p => { const b = new Date(p.birthday); const n = new Date(today.getFullYear(), b.getMonth(), b.getDate()); if (n < new Date(today.toDateString())) n.setFullYear(n.getFullYear() + 1); return { p, n } }).filter(x => x.n - today < 8 * 864e5).sort((a, b) => a.n - b.n)
   const ann = people.filter(p => p.started_on && p.role !== 'learner').map(p => { const b = new Date(p.started_on); const n = new Date(today.getFullYear(), b.getMonth(), b.getDate()); return { p, n, y: today.getFullYear() - b.getFullYear() } }).filter(x => x.y > 0 && x.n >= new Date(today.toDateString()) && x.n - today < 8 * 864e5)
   $('#rBdays').innerHTML = `<div class="card-h"><h3>Celebrations</h3></div><div class="card-b w-list">${
-    [...soon.map(x => `<a class="w-item" href="#/u/${x.p.id}">${avatar(x.p, 32)}<span class="t"><b>${esc(x.p.full_name)}</b><span>${fluent('🎂', 'emj')} Birthday ${x.n.toDateString() === today.toDateString() ? 'today' : DAYS[x.n.getDay()]}</span></span></a>`),
-      ...ann.map(x => `<a class="w-item" href="#/u/${x.p.id}">${avatar(x.p, 32)}<span class="t"><b>${esc(x.p.full_name)}</b><span>${fluent('🎉', 'emj')} ${x.y} year${x.y > 1 ? 's' : ''} at CHT · ${fmtDate(x.n)}</span></span></a>`)].join('')
+    [...soon.map(x => `<a class="w-item" href="#/u/${x.p.id}">${avatar(x.p, 32)}<span class="t"><b>${esc(x.p.full_name)}</b><span>Birthday ${x.n.toDateString() === today.toDateString() ? 'today' : DAYS[x.n.getDay()]}</span></span></a>`),
+      ...ann.map(x => `<a class="w-item" href="#/u/${x.p.id}">${avatar(x.p, 32)}<span class="t"><b>${esc(x.p.full_name)}</b><span>${x.y} year${x.y > 1 ? 's' : ''} at CHT · ${fmtDate(x.n)}</span></span></a>`)].join('')
     || `<div class="muted small" style="padding:6px 8px">No birthdays or work anniversaries this week.</div>`}</div>`
 }
 
@@ -268,7 +267,7 @@ function postHTML(p) {
   let special = ''
   if (p.type === 'shoutout' && p.shoutee) {
     const b = BADGES.find(x => x.k === p.badge) || BADGES[0]
-    special = `<div class="shout"><div class="shout-badge">${fluent(b.e, 'emj')}</div><div class="lab"><span class="bar"></span>Shout-out</div>
+    special = `<div class="shout"><div class="medal"><span class="disc">${fluent(b.e, 'emj')}</span><span class="rib"></span></div><div class="lab"><span class="bar"></span>Shout-out</div>
       <a class="to" href="#/u/${p.shoutee.id}">${avatar(p.shoutee, 48)}<span><span class="n">For <b>${esc(p.shoutee.full_name)}</b></span><br><span class="r">${esc(subline(p.shoutee))}</span></span></a>
       <div class="q">“${linkify(p.body)}”</div>
       <span class="badge">${fluent(b.e, 'emj')}${esc(b.l)}</span></div>`
@@ -281,7 +280,7 @@ function postHTML(p) {
       <div class="l">${icon('clock')}${fmtDate(d)}, ${fmtTime(d)}${p.event_end ? ' to ' + fmtTime(p.event_end) : ''}</div>
       ${p.event_location ? `<div class="l">${icon('mappin')}${esc(p.event_location)}</div>` : ''}
       <div class="l">${icon('users')}${going} going${maybe ? ` · ${maybe} maybe` : ''}</div>
-      <div class="rsvp">${[['going', 'Going', '🙋'], ['maybe', 'Maybe', '🤔'], ['no', 'Can\'t go', '😢']].map(([k, l, e]) => `<button class="btn btn-sm btn-outline ${my === k ? 'on' : ''}" data-a="rsvp" data-id="${p.id}" data-s="${k}">${fluent(e, 'emj')}${l}</button>`).join('')}</div></div></div>`
+      <div class="rsvp">${[['going', 'Going'], ['maybe', 'Maybe'], ['no', 'Can\'t go']].map(([k, l]) => `<button class="btn btn-sm btn-outline ${my === k ? 'on' : ''}" data-a="rsvp" data-id="${p.id}" data-s="${k}">${my === k ? icon('check') : ''}${l}</button>`).join('')}</div></div></div>`
   }
   if (p.type === 'poll') {
     const total = p.votes.length; const my = p.votes.find(v => v.user_id === S.me.id)?.option_index
@@ -291,7 +290,7 @@ function postHTML(p) {
   }
   const big = p.type === 'update' && !p.media.length && (onlyEmoji(p.body) || plain(p.body).length < 90)
   const body = p.type === 'shoutout' || p.type === 'event' ? '' : p.body
-    ? `<div class="post-body ${big ? 'big' : ''}">${p.type === 'question' ? `<span class="q-tag ${p.best_comment_id ? 'answered' : ''}">${p.best_comment_id ? icon('check') + 'Answered' : fluent('❓', 'emj') + 'Question'}</span>` : ''}${linkify(p.body, { jumbo: onlyEmoji(p.body) })}</div>` : ''
+    ? `<div class="post-body ${big ? 'big' : ''}">${p.type === 'question' ? `<span class="q-tag ${p.best_comment_id ? 'answered' : ''}">${p.best_comment_id ? icon('check') + 'Answered' : icon('question') + 'Question'}</span>` : ''}${linkify(p.body, { jumbo: onlyEmoji(p.body) })}</div>` : ''
   const media = p.media.length ? `<div class="media n${Math.min(p.media.length, 4)}">${p.media.slice(0, 4).map((u, i) => `<div class="m" data-a="lightbox" data-src="${esc(u)}"><img src="${esc(u)}" alt="" loading="lazy">${i === 3 && p.media.length > 4 ? `<span class="more">+${p.media.length - 4}</span>` : ''}</div>`).join('')}</div>` : ''
   const acked = p.acks.includes(S.me.id)
   const ack = p.require_ack ? `<div class="ack-box ${acked ? 'done' : ''}"><span class="t">${acked ? '✓ You have read this' : 'Please confirm you have read this announcement.'}<br><span class="muted small">Seen by ${p.acks.length}</span></span>
@@ -300,7 +299,7 @@ function postHTML(p) {
   const right = [p.comment_count ? `<button data-a="toggleComments" data-id="${p.id}">${p.comment_count} comment${p.comment_count === 1 ? '' : 's'}</button>` : '', p.views ? `<span title="People who have seen this post">Seen by ${p.views}</span>` : ''].filter(Boolean).join('<span class="sep">·</span>')
   return `<article class="card post" id="post-${p.id}" data-pid="${p.id}">
     ${p.hidden ? '<div class="ann-band" style="background:var(--danger)">Hidden by an admin. Only you and admins can see this.</div>' : ''}
-    ${p.type === 'announcement' ? `<div class="ann-band"><span class="bar"></span>${fluent('📣', 'emj')} Announcement</div>` : ''}
+    ${p.type === 'announcement' ? `<div class="ann-band"><span class="bar"></span>${icon('megaphone')} Announcement</div>` : ''}
     ${p.pinned && p.type !== 'announcement' ? `<div class="pin-flag">${icon('pin')} Pinned</div>` : ''}
     <div class="post-h"><a href="#/u/${a.id}">${avatar(a, 40)}</a>
       <div class="who"><div class="name"><a href="#/u/${a.id}">${esc(a.full_name)}</a> ${roleTag(a)}${groupBit}</div>
@@ -383,9 +382,9 @@ function composerHTML(groupId) {
   const g = groupId ? S.groups.find(x => x.id === groupId) : null
   const canPost = !g ? (isStaff() || setting('learner_home_posts')) : (isAdmin() || (g.my_status === 'active' && (g.posting === 'members' || g.my_role === 'admin')))
   if (!canPost) return ''
-  const b = (type, e, l) => `<button data-a="compose" data-type="${type}" data-group="${groupId || ''}">${fluent(e, 'emj')}<span class="lbl">${l}</span></button>`
+  const b = (type, i, l) => `<button data-a="compose" data-type="${type}" data-group="${groupId || ''}"><span class="c-${type}">${icon(i)}</span><span class="lbl">${l}</span></button>`
   return `<div class="card composer"><div class="top">${avatar(S.me, 40)}<div class="fake" data-a="compose" data-group="${groupId || ''}">${g ? 'Write something to the group…' : `What's on your mind, ${esc(firstName(S.me))}?`}</div></div>
-    <div class="acts">${b('photo', '📸', 'Photo')}${b('shoutout', '🏆', 'Shout-out')}${b('event', '📅', 'Event')}${b('poll', '📊', 'Poll')}${b('question', '❓', 'Question')}${isStaff() ? b('announcement', '📣', 'Announce') : ''}</div></div>`
+    <div class="acts">${b('photo', 'image', 'Photo')}${b('shoutout', 'award', 'Shout-out')}${b('event', 'calendar', 'Event')}${b('poll', 'poll', 'Poll')}${b('question', 'question', 'Question')}${isStaff() ? b('announcement', 'megaphone', 'Announce') : ''}</div></div>`
 }
 
 // ------------------------------------------------------------------ pages
@@ -514,13 +513,13 @@ async function pageNotifications(main) {
   const list = await api.notifications()
   main.innerHTML = `<div class="feed"><div class="card"><div class="panel-like" style="padding:8px"><div class="card-h" style="padding:10px"><h3 style="font-size:20px;font-weight:300">Notifications</h3><button class="btn btn-sm btn-ghost" data-a="readAll">Mark all read</button></div>${notifList(list)}</div></div></div>`
 }
-const NOTIF_ICON = { mention: ['chat', '#235a7a'], best_answer: ['check', '#2d6a4f'], comment_reaction: ['like', '#0f5560'], comment: ['comment', '#235a7a'], reply: ['comment', '#235a7a'], reaction: ['like', '#0f5560'], shoutout: ['star', '#b7791f'], announcement: ['megaphone', '#072b31'], join_request: ['groups', '#3b4a6b'], join_approved: ['groups', '#2d6a4f'], group_added: ['groups', '#2d6a4f'], signup: ['people', '#7a3e48'], approved: ['check', '#2d6a4f'] }
+const NOTIF_ICON = { shoutout: ['award', '#a8741a'], announcement: ['megaphone', '#072b31'], mention: ['chat', '#235a7a'], best_answer: ['check', '#2d6a4f'], comment_reaction: ['like', '#0f5560'], comment: ['comment', '#235a7a'], reply: ['comment', '#235a7a'], reaction: ['like', '#0f5560'], shoutout: ['star', '#b7791f'], announcement: ['megaphone', '#072b31'], join_request: ['groups', '#3b4a6b'], join_approved: ['groups', '#2d6a4f'], group_added: ['groups', '#2d6a4f'], signup: ['people', '#7a3e48'], approved: ['check', '#2d6a4f'] }
 function notifList(list) {
   if (!list.length) return `<div class="empty">${icon('bell')}<h3>You are all caught up</h3></div>`
   return list.map(n => {
     const [ic, col] = NOTIF_ICON[n.type] || ['bell', '#072b31']
     const href = n.post_id ? `#/post/${n.post_id}` : n.type === 'signup' ? '#/admin/people' : n.group_id ? `#/g/${n.group_id}${n.type === 'join_request' ? '/members' : ''}` : '#/'
-    const badge = n.emoji ? `<span class="badge-ico emo">${fluent(rx(n.emoji).e, 'emj')}</span>` : n.type === 'shoutout' ? `<span class="badge-ico emo">${fluent('🏆', 'emj')}</span>` : n.type === 'announcement' ? `<span class="badge-ico emo">${fluent('📣', 'emj')}</span>` : `<span class="badge-ico" style="background:${col}">${icon(ic)}</span>`
+    const badge = n.emoji ? `<span class="badge-ico emo">${fluent(rx(n.emoji).e, 'emj')}</span>` : `<span class="badge-ico" style="background:${col}">${icon(ic)}</span>`
     return `<a class="n-item ${n.read_at ? '' : 'unread'}" href="${href}" data-a="openNotif" data-id="${n.id}"><span class="av-wrap">${avatar(n.actor, 48)}${badge}</span>
       <span class="t"><b>${esc(n.actor?.full_name || 'CHT Connect')}</b> ${esc(n.text || '')}<span class="tm">${ago(n.created_at)}</span></span></a>`
   }).join('')
@@ -617,15 +616,15 @@ function openComposer({ type = 'update', groupId = '', to = '' } = {}) {
   const writable = S.groups.filter(g => g.my_status === 'active' && (g.posting === 'members' || g.my_role === 'admin' || isAdmin()))
   const homeOk = isStaff() || setting('learner_home_posts')
   if (!groupId && !homeOk && writable[0]) groupId = writable[0].id
-  const types = [['update', '✍️', 'Post'], ['shoutout', '🏆', 'Shout-out'], ['event', '📅', 'Event'], ['poll', '📊', 'Poll'], ['question', '❓', 'Question']]
-  if (isStaff()) types.push(['announcement', '📣', 'Announcement'])
+  const types = [['update', 'edit', 'Post'], ['shoutout', 'award', 'Shout-out'], ['event', 'calendar', 'Event'], ['poll', 'poll', 'Poll'], ['question', 'question', 'Question']]
+  if (isStaff()) types.push(['announcement', 'megaphone', 'Announcement'])
   const o = modal(`<div class="hd"><span style="width:38px"></span><h2>Create post</h2><button class="icon-btn" data-close aria-label="Close">${icon('x')}</button></div>
     <div class="bd"><div class="compose-who">${avatar(S.me, 48)}<div><b>${esc(S.me.full_name)}</b><div class="sel">
       <select id="cGroup" aria-label="Post to">${homeOk ? `<option value="">Home feed</option>` : ''}${writable.map(g => `<option value="${g.id}" ${g.id === groupId ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select>
       ${isStaff() ? `<select id="cAud" aria-label="Audience"><option value="everyone">Everyone</option><option value="staff">Staff only</option></select>` : ''}</div></div></div>
-      <div class="type-tabs">${types.map(([k, i, l]) => `<button type="button" data-t="${k}" class="${k === st.type ? 'on' : ''}">${fluent(i, 'emj')}${l}</button>`).join('')}</div>
+      <div class="type-tabs">${types.map(([k, i, l]) => `<button type="button" data-t="${k}" class="${k === st.type ? 'on' : ''}">${icon(i)}${l}</button>`).join('')}</div>
       <div id="cFields"></div><div class="thumbs" id="cThumbs"></div></div>
-    <div class="ft"><label class="btn btn-ghost">${fluent('📸', 'emj')} Photos<input type="file" id="cFile" accept="image/*" multiple hidden></label><button type="button" class="btn btn-ghost" id="cEmoji">${fluent('😊', 'emj')} Emoji</button><span class="small muted" style="margin-right:auto">Type @ to mention, # for a topic</span><button class="btn btn-primary" id="cPost">Post</button></div>`, 'lg')
+    <div class="ft"><label class="btn btn-ghost">${icon('image')} Photos<input type="file" id="cFile" accept="image/*" multiple hidden></label><button type="button" class="btn btn-ghost" id="cEmoji">${icon('smile')} Emoji</button><span class="small muted" style="margin-right:auto">Type @ to mention, # for a topic</span><button class="btn btn-primary" id="cPost">Post</button></div>`, 'lg')
   const fields = () => {
     const f = $('#cFields', o)
     if (st.type === 'shoutout') {
@@ -964,13 +963,13 @@ function encodeMentions(el, text) {
 function onboardingSteps(act) {
   const groups = myGroups()
   return [
-    { e: '📸', t: 'Add a profile photo', d: 'Help people put a face to your name.', done: !!S.me.avatar_url, a: 'editProfile', b: 'Add photo' },
-    { e: '🙋', t: 'Fill in your profile', d: S.me.role === 'learner' ? 'Add your course and a line about you.' : 'Add your role, team and a line about you.', done: !!((S.me.role === 'learner' ? S.me.course : S.me.job_title) && S.me.bio), a: 'editProfile', b: 'Edit profile' },
-    { e: '👥', t: S.me.role === 'learner' ? 'Join your course group' : 'Join your team and course groups', d: 'Groups are where the conversations happen.', done: groups.some(g => ['class', 'team'].includes(g.kind) && g.auto_join !== 'everyone' && g.auto_join !== 'learners'), href: '#/groups', b: 'Browse groups' },
-    { e: '📣', t: 'Read the welcome announcement', d: 'Tap "I have read this" so we know it reached you.', done: act.acks > 0, href: '#/', b: 'Find it' },
-    { e: '😍', t: 'React to a post', d: 'Hold the Like button to pick from 30 reactions.', done: act.reactions > 0, href: '#/', b: 'Go to feed' },
-    { e: '👋', t: 'Say hello', d: 'Introduce yourself in CHT Community or comment on a post.', done: act.posts + act.comments > 0, a: 'compose', b: 'Write a post' },
-    { e: '🏆', t: 'Give your first shout-out', d: 'Recognise someone who made your day.', done: act.shoutouts > 0, a: 'compose', type: 'shoutout', b: 'Give a shout-out' },
+    { e: 'image', t: 'Add a profile photo', d: 'Help people put a face to your name.', done: !!S.me.avatar_url, a: 'editProfile', b: 'Add photo' },
+    { e: 'people', t: 'Fill in your profile', d: S.me.role === 'learner' ? 'Add your course and a line about you.' : 'Add your role, team and a line about you.', done: !!((S.me.role === 'learner' ? S.me.course : S.me.job_title) && S.me.bio), a: 'editProfile', b: 'Edit profile' },
+    { e: 'groups', t: S.me.role === 'learner' ? 'Join your course group' : 'Join your team and course groups', d: 'Groups are where the conversations happen.', done: groups.some(g => ['class', 'team'].includes(g.kind) && g.auto_join !== 'everyone' && g.auto_join !== 'learners'), href: '#/groups', b: 'Browse groups' },
+    { e: 'megaphone', t: 'Read the welcome announcement', d: 'Tap "I have read this" so we know it reached you.', done: act.acks > 0, href: '#/', b: 'Find it' },
+    { e: 'like', t: 'React to a post', d: 'Hold the Like button to pick from 30 reactions.', done: act.reactions > 0, href: '#/', b: 'Go to feed' },
+    { e: 'comment', t: 'Say hello', d: 'Introduce yourself in CHT Community or comment on a post.', done: act.posts + act.comments > 0, a: 'compose', b: 'Write a post' },
+    { e: 'award', t: 'Give your first shout-out', d: 'Recognise someone who made your day.', done: act.shoutouts > 0, a: 'compose', type: 'shoutout', b: 'Give a shout-out' },
   ]
 }
 async function getStartedCard() {
@@ -981,15 +980,56 @@ async function getStartedCard() {
   const pc = Math.round(done / steps.length * 100)
   return `<div class="card onboard"><div class="ob-h"><div class="ob-ring" style="--p:${pc}"><span>${done}/${steps.length}</span></div><div style="flex:1"><h3>Get started with CHT Connect</h3><p>${done ? 'Nice work. A few more steps and you are all set.' : 'Seven quick steps to set yourself up.'}</p></div>
     <button class="icon-btn" data-a="hideOnboard" aria-label="Hide" title="Hide">${icon('x')}</button></div>
-    <div class="ob-list">${[...steps.filter(s => !s.done), ...steps.filter(s => s.done)].map((s, i) => `<div class="ob-step ${s.done ? 'done hidden' : ''}"><span class="ob-e">${fluent(s.e, 'emj')}</span><span class="t"><b>${s.t}</b><span>${s.d}</span></span>
+    <div class="ob-list">${[...steps.filter(s => !s.done), ...steps.filter(s => s.done)].map((s, i) => `<div class="ob-step ${s.done ? 'done hidden' : ''}"><span class="ob-e">${icon(s.e)}</span><span class="t"><b>${s.t}</b><span>${s.d}</span></span>
       ${s.done ? `<span class="ob-tick">${icon('check')}</span>` : s.href ? `<a class="btn btn-sm btn-outline" href="${s.href}">${s.b}</a>` : `<button class="btn btn-sm btn-outline" data-a="${s.a}" ${s.type ? `data-type="${s.type}"` : ''}>${s.b}</button>`}</div>`).join('')}</div>
-    <div class="ob-f">${done ? `<button data-a="obShow" style="color:var(--teal-3);font-weight:600;margin-right:16px">${icon('check', 'style="width:14px;height:14px;vertical-align:-2px"')} ${done} done, show</button>` : ''}<a href="#/guides">${fluent('📚', 'emj')} Read the CHT Connect guide</a></div></div>`
+    <div class="ob-f">${done ? `<button data-a="obShow" style="color:var(--teal-3);font-weight:600;margin-right:16px">${icon('check', 'style="width:14px;height:14px;vertical-align:-2px"')} ${done} done, show</button>` : ''}<a href="#/guides">${icon('book', 'style="width:15px;height:15px;vertical-align:-3px"')} Read the CHT Connect guide</a></div></div>`
 }
+// Tour illustrations: CHT line art on deep teal (white strokes, small mint accents)
+const L = 'stroke="#f0fffe" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"'
+const F = 'fill="rgba(240,255,254,.07)"'
+const card = (x, y, w, h, o = 1) => `<g opacity="${o}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" ${F} ${L}/><circle cx="${x + 26}" cy="${y + 26}" r="11" ${L}/><path d="M${x + 46} ${y + 21}h${w * .38}M${x + 46} ${y + 32}h${w * .24}" ${L} opacity=".6"/><path d="M${x + 16} ${y + 54}h${w - 32}M${x + 16} ${y + 66}h${w * .6}" ${L} opacity=".45"/></g>`
+const head = (x, y, s = 1) => `<g transform="translate(${x} ${y}) scale(${s})"><circle cx="0" cy="-10" r="11" ${F} ${L}/><path d="M-20 22a20 20 0 0 1 40 0" ${L}/></g>`
+const spark = (x, y, s = 1) => `<path transform="translate(${x} ${y}) scale(${s})" d="M0-9C1-3 3-1 9 0 3 1 1 3 0 9-1 3-3 1-9 0-3-1-1-3 0-9Z" fill="#5efcdb" opacity=".9"/>`
+const TOUR_ART = [
+  `<svg viewBox="0 0 520 230" class="tour-svg">
+    ${card(118, 64, 210, 96, .35)}${card(148, 44, 220, 100, .6)}
+    <g class="fl1">${card(178, 22, 230, 110)}</g>
+    <g class="fl2"><circle cx="404" cy="150" r="24" fill="#f0fffe"/><path d="M394 151v10h-4v-10zM398 161l3.5-11a3 3 0 0 1 5 1l-1 5h6a2.5 2.5 0 0 1 2.4 3l-1.6 6a2.5 2.5 0 0 1-2.4 1.8H398" stroke="#072b31" stroke-width="2.2" fill="none" stroke-linejoin="round"/></g>
+    <g class="fl3"><circle cx="150" cy="168" r="18" fill="rgba(240,255,254,.12)" ${L}/><path d="M150 176s-8-5-8-10a4.2 4.2 0 0 1 8-2 4.2 4.2 0 0 1 8 2c0 5-8 10-8 10Z" fill="#5efcdb"/></g>
+    ${spark(444, 60)}${spark(100, 92, .7)}${spark(380, 200, .6)}
+  </svg>`,
+  `<svg viewBox="0 0 520 230" class="tour-svg">
+    <path d="M260 115 168 60M260 115 352 60M260 115 260 196" stroke="#f0fffe" stroke-width="1.5" stroke-dasharray="3 6" opacity=".45"/>
+    <g class="fl1"><circle cx="260" cy="115" r="58" ${F} ${L}/>${head(238, 118, .9)}${head(282, 118, .9)}${head(260, 104, 1.05)}</g>
+    <g class="fl2"><circle cx="160" cy="56" r="30" fill="rgba(240,255,254,.1)" ${L}/><path d="M148 66h24M150 66v-10a8 8 0 0 1-2-15 9 9 0 0 1 16-3 8 8 0 0 1 6 15v13" ${L}/></g>
+    <g class="fl3"><circle cx="360" cy="56" r="30" fill="rgba(240,255,254,.1)" ${L}/><path d="M346 44h28l-14 16zM360 60v14M352 74h16M366 40l6-8" ${L}/><circle cx="356" cy="48" r="2.5" fill="#5efcdb"/></g>
+    <g class="fl1"><circle cx="260" cy="200" r="24" fill="rgba(240,255,254,.1)" ${L}/><path d="M250 192h16v10a8 8 0 0 1-16 0zM266 195h3a3.5 3.5 0 0 1 0 7h-3" ${L}/></g>
+    ${spark(420, 150, .8)}${spark(96, 140, .6)}
+  </svg>`,
+  `<svg viewBox="0 0 520 230" class="tour-svg">
+    <g class="fl1"><rect x="120" y="44" width="270" height="146" rx="16" ${F} ${L}/>
+    <path d="M140 66h22" stroke="#5efcdb" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="158" cy="102" r="16" ${L}/><path d="M184 96h90M184 109h60" ${L} opacity=".65"/>
+    <path d="M146 146h188M146 160h188M146 174h130" ${L} opacity=".45"/></g>
+    <g class="fl2"><path d="M362 108l-10 34 18-8 10 16 6-36" fill="rgba(240,255,254,.12)" ${L}/>
+    <circle cx="376" cy="78" r="36" fill="#f0fffe"/><circle cx="376" cy="78" r="28" fill="none" stroke="#072b31" stroke-width="1.5" opacity=".35"/>
+    <path d="m376 62 4.7 9.6 10.6 1.5-7.7 7.5 1.8 10.5-9.4-5-9.4 5 1.8-10.5-7.7-7.5 10.6-1.5z" fill="#072b31"/></g>
+    ${spark(436, 40)}${spark(312, 30, .6)}${spark(100, 120, .8)}${spark(450, 170, .5)}
+  </svg>`,
+  `<svg viewBox="0 0 520 230" class="tour-svg">
+    <g opacity=".9"><rect x="110" y="40" width="300" height="160" rx="16" ${F} ${L}/>
+    <circle cx="136" cy="66" r="11" ${L}/><path d="M156 61h90M156 72h56" ${L} opacity=".6"/>
+    <path d="M128 98h262M128 110h200" ${L} opacity=".45"/>
+    <path d="M110 170h300" stroke="#f0fffe" stroke-width="1.5" opacity=".25"/>
+    <path d="M150 186h40M240 186h40M330 186h40" ${L} opacity=".5"/></g>
+    <g class="fl3"><path d="M392 52h70a12 12 0 0 1 12 12v24a12 12 0 0 1-12 12h-42l-14 12v-12h-14a12 12 0 0 1-12-12V64a12 12 0 0 1 12-12z" fill="rgba(240,255,254,.12)" ${L}/><path d="M402 70h52M402 82h30" ${L} opacity=".7"/></g>
+  </svg>`,
+]
 const TOUR = [
-  { e: ['👋', '😊', '🎉'], t: 'Welcome to CHT Connect', d: 'Our place for news, shout-outs and conversation. Staff and learners, all in one spot.' },
-  { e: ['👥', '🧑‍🍳', '🍸'], t: 'Groups are the building blocks', d: 'Join the group for your course or team. That is where your trainers and classmates post, share and ask questions.' },
-  { e: ['🏆', '🌟', '🚀'], t: 'Celebrate each other', d: 'Give a shout-out when someone goes above and beyond. They will get a badge and everyone gets to see it.' },
-  { e: ['👍', '❤️', '😂', '🎉', '🙏', '😢'], t: 'React, comment and chat', d: 'Hold the Like button for 30 reactions, use the emoji button anywhere you type, and @mention people to bring them in.' },
+  { t: 'Welcome to CHT Connect', d: 'Our place for news, shout-outs and conversation. Staff and learners, all in one spot.' },
+  { t: 'Groups are the building blocks', d: 'Join the group for your course or team. That is where your trainers and classmates post, share and ask questions.' },
+  { t: 'Celebrate each other', d: 'Give a shout-out when someone goes above and beyond. They get a badge and everyone gets to see it.' },
+  { t: 'React, comment and chat', d: 'Hold the Like button for 30 reactions, add emoji anywhere you type, and @mention people to bring them in.' },
 ]
 function openTour() {
   let i = 0
@@ -997,7 +1037,7 @@ function openTour() {
     <div class="tour-f"><button class="btn btn-ghost" id="tSkip">Skip</button><span style="flex:1"></span><button class="btn btn-ghost" id="tBack">Back</button><button class="btn btn-primary" id="tNext">Next</button></div></div></div>`, 'tour-modal')
   const draw = () => {
     const s = TOUR[i]
-    $('.tour-art', o).innerHTML = `<div class="tour-emojis n${s.e.length}">${s.e.map((e, j) => `<span style="animation-delay:${j * 90}ms">${fluent(e, 'emj')}</span>`).join('')}</div>`
+    $('.tour-art', o).innerHTML = TOUR_ART[i] + (i === 3 ? `<div class="tour-rx">${REACTIONS.slice(0, 6).map((r, j) => `<span style="animation-delay:${200 + j * 70}ms">${fluent(r.e, 'emj')}</span>`).join('')}</div>` : '')
     $('h2', o).textContent = s.t; $('p', o).textContent = s.d
     $('.tour-dots', o).innerHTML = TOUR.map((_, j) => `<i class="${j === i ? 'on' : ''}"></i>`).join('')
     $('#tBack', o).style.visibility = i ? 'visible' : 'hidden'; $('#tNext', o).textContent = i === TOUR.length - 1 ? 'Get started' : 'Next'
@@ -1011,39 +1051,39 @@ function openTour() {
 
 // ------------------------------------------------------------------ guides (Workplace resource centre style)
 const GUIDES = [
-  { id: 'new', e: '🧭', t: 'New user guide', d: 'Six steps to get set up and start using CHT Connect.', steps: [
-    ['🔑', 'Activate your account', 'Sign up with your CHT email (staff) or the email you enrolled with (learners). Confirm the email we send, then sign in. Learner accounts are approved by the CHT team, usually within one business day.'],
-    ['🙋', 'Set up your profile', 'Add a photo, your role or course, your campus and a line about you. It helps people find the right person to ask.'],
-    ['👥', 'Join your groups', 'You are added to CHT Announcements and CHT Community automatically. Then join the group for your course or team. Search first before creating a new group.'],
-    ['✍️', 'Post, react and comment', 'Use the composer at the top of Home or inside a group. Hold Like for 30 reactions, tap the smiley to add emoji, type @ to mention someone and # to tag a topic.'],
-    ['💬', 'Chat', 'Message staff directly from their profile or the Chats page. Learners can message CHT staff, and talk with classmates in their course group.'],
-    ['🔔', 'Stay on top of notifications', 'The bell shows comments, reactions, mentions, shout-outs and announcements. Announcements that need a read receipt stay pinned until you confirm them.'],
+  { id: 'new', e: 'book', t: 'New user guide', d: 'Six steps to get set up and start using CHT Connect.', steps: [
+    ['lock', 'Activate your account', 'Sign up with your CHT email (staff) or the email you enrolled with (learners). Confirm the email we send, then sign in. Learner accounts are approved by the CHT team, usually within one business day.'],
+    ['people', 'Set up your profile', 'Add a photo, your role or course, your campus and a line about you. It helps people find the right person to ask.'],
+    ['groups', 'Join your groups', 'You are added to CHT Announcements and CHT Community automatically. Then join the group for your course or team. Search first before creating a new group.'],
+    ['edit', 'Post, react and comment', 'Use the composer at the top of Home or inside a group. Hold Like for 30 reactions, tap the smiley to add emoji, type @ to mention someone and # to tag a topic.'],
+    ['chat', 'Chat', 'Message staff directly from their profile or the Chats page. Learners can message CHT staff, and talk with classmates in their course group.'],
+    ['bell', 'Stay on top of notifications', 'The bell shows comments, reactions, mentions, shout-outs and announcements. Announcements that need a read receipt stay pinned until you confirm them.'],
   ] },
-  { id: 'admin', e: '🛠️', t: 'Group admin guide', d: 'Run a group people want to be part of.', steps: [
-    ['🏷️', 'Set it up properly', 'Give the group a clear name, a one line description, a colour and a cover photo. Choose open, closed or secret, and whether everyone or only admins can post.'],
-    ['📌', 'Pin what matters', 'Pin the welcome post, timetables or key links so they sit at the top of the group.'],
-    ['✅', 'Approve requests quickly', 'Closed groups send join requests to the Members tab. Approve or decline within a day so people are not left waiting.'],
-    ['❓', 'Use questions', 'Encourage learners to post as a Question. Mark the best answer so the next person can find it.'],
-    ['🛡️', 'Keep it safe', 'Remove posts that break the community guidelines and report anything serious to an admin.'],
+  { id: 'admin', e: 'settings', t: 'Group admin guide', d: 'Run a group people want to be part of.', steps: [
+    ['edit', 'Set it up properly', 'Give the group a clear name, a one line description, a colour and a cover photo. Choose open, closed or secret, and whether everyone or only admins can post.'],
+    ['pin', 'Pin what matters', 'Pin the welcome post, timetables or key links so they sit at the top of the group.'],
+    ['check', 'Approve requests quickly', 'Closed groups send join requests to the Members tab. Approve or decline within a day so people are not left waiting.'],
+    ['question', 'Use questions', 'Encourage learners to post as a Question. Mark the best answer so the next person can find it.'],
+    ['shield', 'Keep it safe', 'Remove posts that break the community guidelines and report anything serious to an admin.'],
   ] },
-  { id: 'staff', e: '📣', t: 'Staff guide to great posts', d: 'Announcements, shout-outs and posts that land.', steps: [
-    ['📣', 'Announcements', 'Use an announcement for must-read news. Ask for a read receipt when you need to know it reached everyone, then check Who has seen it.'],
-    ['🏆', 'Shout-outs', 'Recognise staff and learners often and be specific about what they did. Pick the badge that fits.'],
-    ['📅', 'Events', 'Create an event for graduations, training and catch-ups so people can RSVP.'],
-    ['📊', 'Polls', 'Use a quick poll to get a decision or a read on the room.'],
-    ['🔒', 'Staff only', 'Choose Staff only in the audience menu for anything learners should not see, or post in Staff Lounge.'],
+  { id: 'staff', e: 'megaphone', t: 'Staff guide to great posts', d: 'Announcements, shout-outs and posts that land.', steps: [
+    ['megaphone', 'Announcements', 'Use an announcement for must-read news. Ask for a read receipt when you need to know it reached everyone, then check Who has seen it.'],
+    ['award', 'Shout-outs', 'Recognise staff and learners often and be specific about what they did. Pick the badge that fits.'],
+    ['calendar', 'Events', 'Create an event for graduations, training and catch-ups so people can RSVP.'],
+    ['poll', 'Polls', 'Use a quick poll to get a decision or a read on the room.'],
+    ['lock', 'Staff only', 'Choose Staff only in the audience menu for anything learners should not see, or post in Staff Lounge.'],
   ] },
 ]
 async function pageGuides(main) {
   const g = GUIDES.find(x => x.id === S.route.id)
   if (!g) {
-    main.innerHTML = `<div class="feed"><div class="guide-hero"><div class="lab"><span class="bar"></span>Resource centre</div><h1>Get the most out of CHT Connect</h1><p>Short guides for learners, staff and group admins.</p><div class="hero-emojis">${['🧭', '👥', '🏆', '💬'].map(e => fluent(e, 'emj')).join('')}</div></div>
-      <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr))">${GUIDES.map(x => `<a class="card guide-card-l" href="#/guides/${x.id}">${fluent(x.e, 'emj')}<h4>${x.t}</h4><p>${x.d}</p><span class="go">Read guide ${icon('chevronL', 'style="transform:rotate(180deg);width:14px;height:14px"')}</span></a>`).join('')}</div></div>`
+    main.innerHTML = `<div class="feed"><div class="guide-hero"><div class="lab"><span class="bar"></span>Resource centre</div><h1>Get the most out of CHT Connect</h1><p>Short guides for learners, staff and group admins.</p><div class="hero-art">${TOUR_ART[1]}</div></div>
+      <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr))">${GUIDES.map(x => `<a class="card guide-card-l" href="#/guides/${x.id}"><span class="gi">${icon(x.e)}</span><h4>${x.t}</h4><p>${x.d}</p><span class="go">Read guide ${icon('chevronL', 'style="transform:rotate(180deg);width:14px;height:14px"')}</span></a>`).join('')}</div></div>`
     return
   }
   main.innerHTML = `<div class="feed"><a href="#/guides" class="small" style="color:var(--teal-3);font-weight:600">${icon('chevronL', 'style="width:14px;height:14px;vertical-align:-2px"')} All guides</a>
-    <div class="guide-hero sm">${fluent(g.e, 'emj big')}<div><h1>${g.t}</h1><p>${g.d}</p></div></div>
-    ${g.steps.map((s, i) => `<div class="card guide-step"><span class="num">${i + 1}</span><span class="ge">${fluent(s[0], 'emj')}</span><div><h3>${s[1]}</h3><p>${s[2]}</p></div></div>`).join('')}</div>`
+    <div class="guide-hero sm"><span class="gi lg">${icon(g.e)}</span><div><h1>${g.t}</h1><p>${g.d}</p></div></div>
+    ${g.steps.map((s, i) => `<div class="card guide-step"><span class="num">${i + 1}</span><span class="ge">${icon(s[0])}</span><div><h3>${s[1]}</h3><p>${s[2]}</p></div></div>`).join('')}</div>`
 }
 
 // ------------------------------------------------------------------ boot

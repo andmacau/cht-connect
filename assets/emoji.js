@@ -1,6 +1,6 @@
-// CHT Connect emoji engine: Microsoft Fluent 3D emoji (MIT), Viva Engage style reactions, picker.
-const LOCAL = new Set('1f44d 2764-fe0f 1f602 1f389 1f64f 1f622 1f606 1f600 1f642 1f923 1f61c 1f929 1f92a 1f914 1f62e 1f92f 1f628 1f62d 1f631 1f620 1f44c 1f64c 1f4dd 1f494 1f917 2705 1f440 1f9e0 1f3c5 1f3af 1f44f 1f4a1 1f680 1f91d 2b50 1f37d-fe0f 1f3c6 1f44b 1f393 1f4e3 1f4c5 1f4ca 2753 1f4f8 1f465 1f4ac 1f514 1f3e0 1f9d1-200d-1f373 2615 1f378 1f4bc 1f4e2 1f525 1f64b 1f4cc 1f4da 1f9ed 1f31f 1f60a 1f973'.split(' '))
-const CDN = 'https://cdn.jsdelivr.net/npm/@lobehub/fluent-emoji-3d@1.1.0/assets/'
+// CHT Connect emoji engine: Microsoft Fluent flat emoji (MIT), Viva Engage style reactions, picker.
+const LOCAL = new Set('1f44d 2764-fe0f 1f602 1f389 1f64f 1f622 1f606 1f600 1f642 1f923 1f61c 1f929 1f92a 1f914 1f62e 1f92f 1f628 1f62d 1f631 1f620 1f44c 1f64c 1f4dd 1f494 1f917 2705 1f440 1f9e0 1f3c5 1f3af 1f680 1f91d 2b50 1f37d-fe0f 1f3c6 1f44b 1f393 1f4a1 1f60a 1f415 1f354 2708-fe0f 26bd 1f3c1 1f552'.split(' '))
+const CDN = 'https://cdn.jsdelivr.net/npm/@lobehub/fluent-emoji-flat@1.1.0/assets/'
 let CODES = null, LIST = null, loading = null
 
 export const codeOf = (e) => [...e].map(c => c.codePointAt(0).toString(16)).join('-')
@@ -9,7 +9,7 @@ function resolve(e) {
   for (const k of [c, c.replace(/-fe0f/g, ''), c + '-fe0f']) if (LOCAL.has(k) || (CODES && CODES.has(k))) return k
   return null
 }
-export const emojiUrl = (code) => (LOCAL.has(code) ? 'assets/emoji/' : CDN) + code + '.webp'
+export const emojiUrl = (code) => (LOCAL.has(code) ? 'assets/emoji/' : CDN) + code + '.svg'
 export const fluent = (e, cls = 'emj', alt) => {
   const k = resolve(e)
   return k ? `<img class="${cls}" src="${emojiUrl(k)}" alt="${alt || e}" draggable="false" onerror="this.replaceWith(document.createTextNode(this.alt))">` : e
@@ -54,7 +54,7 @@ export function onlyEmoji(text) {
 }
 
 // ------------------------------------------------------------------ picker
-const GROUPS = [[0, '😀', 'Smileys'], [1, '👋', 'People'], [3, '🐶', 'Animals and nature'], [4, '🍔', 'Food and drink'], [5, '✈️', 'Travel and places'], [6, '⚽', 'Activities'], [7, '💡', 'Objects'], [8, '❤️', 'Symbols'], [9, '🏁', 'Flags']]
+const GROUPS = [[0, '😀', 'Smileys'], [1, '👋', 'People'], [3, '🐕', 'Animals and nature'], [4, '🍔', 'Food and drink'], [5, '✈️', 'Travel and places'], [6, '⚽', 'Activities'], [7, '💡', 'Objects'], [8, '❤️', 'Symbols'], [9, '🏁', 'Flags']]
 const recentKey = 'cht-connect-recent-emoji'
 const getRecent = () => { try { return JSON.parse(localStorage.getItem(recentKey) || '[]') } catch { return [] } }
 const addRecent = (e) => { try { localStorage.setItem(recentKey, JSON.stringify([e, ...getRecent().filter(x => x !== e)].slice(0, 24))) } catch { } }
@@ -65,7 +65,7 @@ export async function openEmojiPicker(anchor, onPick) {
   const pop = document.createElement('div'); pop.className = 'emoji-pop'
   const recent = getRecent()
   pop.innerHTML = `<div class="ep-top"><input class="ep-search" placeholder="Search emoji" aria-label="Search emoji"></div>
-    <div class="ep-tabs">${recent.length ? `<button data-g="r" title="Recent">${fluent('🕘', 'emj')}</button>` : ''}${GROUPS.map(([g, e, l]) => `<button data-g="${g}" title="${l}">${fluent(e, 'emj')}</button>`).join('')}</div>
+    <div class="ep-tabs">${recent.length ? `<button data-g="r" title="Recent">${fluent('🕒', 'emj')}</button>` : ''}${GROUPS.map(([g, e, l]) => `<button data-g="${g}" title="${l}">${fluent(e, 'emj')}</button>`).join('')}</div>
     <div class="ep-body"></div><div class="ep-foot"><span class="ep-prev"></span></div>`
   document.body.appendChild(pop)
   const r = anchor.getBoundingClientRect()

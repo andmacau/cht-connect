@@ -186,12 +186,13 @@ function supabaseApi() {
       if (ids) q = q.in('id', ids)
       const { error } = await q; err(error)
     },
-    live({ onNotification, onMessage, onPost }) {
+    live({ onNotification, onMessage, onPost, onComment }) {
       if (channel) sb.removeChannel(channel)
       channel = sb.channel('cht-connect-' + uid)
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${uid}` }, p => onNotification && onNotification(p.new))
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, p => onMessage && onMessage(p.new))
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'posts' }, p => onPost && onPost(p.new))
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'comments' }, p => onComment && onComment(p.new))
         .subscribe()
     },
 
@@ -300,6 +301,12 @@ function demoApi() {
   const p10 = post({ author_id: 'mei', type: 'question', created_at: ago(6), group_id: 'g-bar', body: 'What milk ratio are you all using for a flat white on the Synesso? My microfoam keeps going too thick.' })
   const p11 = post({ author_id: 'sophie', type: 'event', created_at: ago(40), event_start: ahead(3, 11), event_end: ahead(3, 12), event_location: 'Teams', audience: 'staff',
     body: '2025 Standards refresher (30 minutes)\nQuick run through of the Outcome Standards changes before the new year. Bring your questions.' })
+  const v1 = post({ author_id: 'lucia', type: 'video', group_id: 'g-cook', created_at: ago(12), link_url: 'https://www.youtube.com/watch?v=G-Fg7l7G1zw',
+    body: 'Knife skills refresher before Monday\nWatch this before our practical on Monday. Focus on the claw grip and keeping your knife on the board. We will do brunoise and julienne in class 🔪' })
+  const lv = post({ author_id: 'andrew', type: 'live', live_status: 'live', created_at: ago(0.3), live_started_at: ago(0.3), link_url: 'https://www.youtube.com/live/G-Fg7l7G1zw',
+    body: 'CHT end of year town hall\nWrapping up 2026 and what is coming in 2027 for CHT and Tiki. Questions in the live chat please, we will answer as many as we can.' })
+  const lsch = post({ author_id: 'tom', type: 'live', live_status: 'scheduled', group_id: 'g-bar', created_at: ago(20), event_start: ahead(1, 15), link_url: 'https://www.youtube.com/live/G-Fg7l7G1zw',
+    body: 'Live masterclass: three classic sours\nWhisky, amaretto and pisco sours with Tom. Bring a shaker if you have one at home.' })
   const r = (p, u, t = 'like') => db.reactions.push({ post_id: p.id, user_id: u, type: t, created_at: ago(1) })
   ;['warrick', 'sophie', 'marnie', 'lucia', 'priya', 'jack', 'mei'].forEach((u, i) => r(p1, u, ['like', 'celebrate', 'love', 'thanks', 'celebrate', 'like', 'praise'][i]))
   ;['andrew', 'marnie', 'matthew', 'lucia', 'tom'].forEach((u, i) => r(p2, u, ['praise', 'love', 'celebrate', 'medal', 'love'][i]))
@@ -320,6 +327,14 @@ function demoApi() {
   p10.best_comment_id = ct.id
   db.creacts.push({ comment_id: ct.id, user_id: 'mei', type: 'thanks' }, { comment_id: ct.id, user_id: 'andrew', type: 'agree' })
   c(p3, 'priya', 'Thank you chef!! 😊', 7)
+  ;[['warrick', 'Great turnout, thanks everyone for joining 👋', 0.25], ['sophie', 'Can we get the slides afterwards?', 0.2], ['priya', 'Hello from the Commercial Cookery class! 🧑‍🍳', 0.15], ['tom', 'Bar crew is watching too 🍸', 0.1], ['marnie', 'Love the 2027 calendar, very organised', 0.05]].forEach(([u, b, h]) => c(lv, u, b, h))
+  ;['priya', 'jack', 'mei', 'warrick', 'sophie', 'marnie', 'lucia', 'tom', 'matthew', 'sam'].forEach(u => r(lv, u, ['like', 'love', 'celebrate', 'like', 'thanks', 'love', 'like', 'celebrate', 'like', 'excited'][Math.floor(Math.random() * 10)]))
+  ;['priya', 'jack', 'sam'].forEach(u => r(v1, u, 'like')); r(v1, 'mei', 'brain')
+  ;['mei', 'andrew'].forEach(u => db.rsvps.push({ post_id: lsch.id, user_id: u, status: 'going' }))
+  for (let i = 0; i < 24; i++) db.views.push({ post_id: lv.id, user_id: 'x' + i })
+  const liveChat = [['jack', 'Is the Bar and Barista course running in January?'], ['sam', 'Congrats on the audit result! 🎉'], ['mei', 'Thank you Andrew 🙏'], ['lucia', 'Great year team ❤️'], ['priya', 'Can learners come to the end of year lunch? 😄']]
+  let li = 0
+  setInterval(() => { if (li >= liveChat.length || lv.live_status !== 'live') return; const [u, b] = liveChat[li++]; const cm = c(lv, u, b, 0); cm.created_at = new Date().toISOString(); db.views.push({ post_id: lv.id, user_id: 'y' + li }); live.onComment && live.onComment(cm) }, 7000)
 
   const ch1 = { id: 'c1', is_group: false, name: null, created_at: ago(30), last_message_at: ago(1) }
   const ch2 = { id: 'c2', is_group: false, name: null, created_at: ago(60), last_message_at: ago(20) }
@@ -334,6 +349,7 @@ function demoApi() {
   m('c2', 'andrew', 'Cheers, looking now.', 20)
 
   const n = (u, actor, type, text, h, post_id, read) => db.notifications.push({ id: id(), user_id: u, actor_id: actor, type, text, post_id, created_at: ago(h), read_at: read ? ago(h) : null })
+  n('priya', 'andrew', 'live', 'is live now', 0.3, lv.id)
   n('andrew', 'sophie', 'comment', 'commented on your post', 0.6, p1.id)
   n('andrew', 'ana', 'signup', 'is waiting for approval to join CHT Connect', 1.2)
   n('andrew', 'warrick', 'reaction', 'reacted to your post', 2, p8.id); db.notifications[db.notifications.length - 1].emoji = 'praise'

@@ -1153,3 +1153,60 @@ a.mention:hover,a.tag:hover{text-decoration:underline!important}
 .chip svg,.badge-chip svg{flex:0 0 auto}
 .cp-badges{grid-template-columns:repeat(2,minmax(0,1fr))}
 .cp-badges button{padding:6px 12px 6px 6px}
+
+/* ================= shout-out popup (Andrew's V2 design) ================= */
+.modal.so-modal{max-width:1040px;width:calc(100vw - 32px);padding:0;overflow:hidden;border-radius:24px}
+.so{display:flex;min-height:560px}
+.so-l{flex:1;padding:26px 30px;display:flex;flex-direction:column;gap:20px;min-width:0}
+.so-h h2{margin:0;font-size:22px;font-weight:700}
+.so-step{display:flex;flex-direction:column;gap:10px}
+.so-lab{font-size:12.5px;font-weight:800;letter-spacing:.05em;color:var(--muted);text-transform:uppercase}
+.so-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.so-tile{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;height:104px;border:2px solid var(--line);background:var(--surface);border-radius:16px;cursor:pointer;font:inherit;color:var(--text);transition:transform .12s,border-color .12s}
+.so-tile:hover{transform:translateY(-2px)}
+.so-tile .ti{width:48px;height:48px;border-radius:50%;display:grid;place-items:center}
+.so-tile .ti svg{width:25px;height:25px;stroke-width:1.9}
+.so-tile .tn{font-size:13px;font-weight:700;white-space:nowrap}
+.so-tile .tk{display:none;position:absolute;top:8px;right:8px;width:22px;height:22px;border-radius:50%;background:var(--teal);color:#fff;place-items:center}
+.so-tile .tk svg{width:13px;height:13px;stroke-width:3.2}
+.so-tile.on{border-color:var(--teal);background:#f0fffe}
+.so-tile.on .tk{display:grid}
+.so-own{display:flex;flex-direction:column;gap:10px;margin-top:4px}
+.so-icons{display:flex;flex-wrap:wrap;gap:6px}
+.so-icons button{width:40px;height:40px;border-radius:12px;border:2px solid var(--line);background:var(--surface);color:var(--teal);display:grid;place-items:center;cursor:pointer}
+.so-icons button svg{width:20px;height:20px}
+.so-icons button.on{border-color:var(--teal);background:var(--teal);color:var(--mint)}
+.so-text{height:84px;resize:none;border:2px solid var(--line);border-radius:14px;padding:12px 14px;font:inherit;font-size:15px;outline:none;background:var(--surface);color:var(--text)}
+.so-text:focus,.so-own .input:focus{border-color:var(--teal)}
+.so-r{width:390px;flex:none;background:var(--bg);padding:26px;display:flex;flex-direction:column;gap:16px;border-left:1px solid var(--line)}
+.so-rh{display:flex;justify-content:space-between;align-items:center}
+.so-prev{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:16px}
+.so-line{font-size:13px;margin-bottom:12px}
+.so-note{font-size:13px;color:var(--muted);line-height:1.5;margin:0}
+.so-btns{margin-top:auto;display:flex;gap:10px}
+.so-btns .btn{height:48px;flex:1;font-size:14.5px}
+.so-btns .btn-primary{flex:2}
+.so-card{position:relative;overflow:hidden;border-radius:16px;padding:24px 18px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;color:#101c1f}
+.so-card .cf{position:absolute;display:block}
+.so-card .cf.a{top:14px;left:22px;width:9px;height:9px;border-radius:3px;background:#fff;opacity:.7;transform:rotate(25deg)}
+.so-card .cf.b{top:30px;right:30px;width:7px;height:7px;border-radius:50%;background:#101c1f;opacity:.25}
+.so-card .cf.c{bottom:22px;left:40px;width:12px;height:4px;border-radius:2px;background:#fff;opacity:.7}
+.so-card .cf.d{bottom:30px;right:46px;width:8px;height:8px;border-radius:2px;background:#fff;opacity:.5;transform:rotate(-20deg)}
+.so-disc{width:76px;height:76px;border-radius:50%;background:#101c1f;display:grid;place-items:center}
+.so-disc svg{width:36px;height:36px;stroke-width:1.9}
+.so-cap{font-size:12px;font-weight:800;letter-spacing:.12em}
+.so-msg{font-size:16px;font-weight:600;line-height:1.45;max-width:520px;white-space:pre-wrap}
+.so-msg a{color:inherit;text-decoration:underline}
+.so-post{display:flex;flex-direction:column;gap:12px;padding:0 16px 4px}
+.so-to{display:flex;align-items:center;gap:10px;font-size:14px;line-height:1.3}
+@media (max-width:860px){
+  .so{flex-direction:column}
+  .so-r{width:auto;border-left:0;border-top:1px solid var(--line)}
+  .so-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .modal.so-modal{max-height:calc(100vh - 24px);overflow:auto}
+}
+@media (min-width:861px){ .modal.so-modal{max-height:calc(100vh - 40px)} .so{max-height:calc(100vh - 40px)} .so-l{overflow:auto} }
+.demo-box{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.demo-box .t{flex:1;min-width:240px}
+.demo-box .t b{display:block;margin-bottom:2px}
+.demo-box .t span{color:var(--muted);font-size:13px}

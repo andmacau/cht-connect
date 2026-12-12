@@ -12,6 +12,11 @@ const api = createApi()
 const $ = (s, r = document) => r.querySelector(s)
 const $$ = (s, r = document) => [...r.querySelectorAll(s)]
 
+const BADGE_COL = {
+  above: { fg: '#c2410c', tint: '#ffeadb', card: '#ff9b54' }, team: { fg: '#3f27b8', tint: '#efebff', card: '#a996ff' },
+  learner: { fg: '#9a6200', tint: '#fff4dd', card: '#ffb020' }, service: { fg: '#c0362c', tint: '#ffe9e7', card: '#ff8a80' },
+  milestone: { fg: '#13683a', tint: '#ddf5e6', card: '#6fd39a' }, welcome: { fg: '#1d5fa8', tint: '#e4eefb', card: '#7cb8ff' },
+  trainer: { fg: '#0b6b63', tint: '#ddf5f1', card: '#5efcdb' }, idea: { fg: '#a1287a', tint: '#fbe6f4', card: '#f39ad6' } }
 const BADGES = [
   { k: 'above', i: 'rocket', l: 'Above and beyond' }, { k: 'team', i: 'handshake', l: 'Team player' }, { k: 'learner', i: 'star', l: 'Learner star' },
   { k: 'service', i: 'utensils', l: 'Great service' }, { k: 'milestone', i: 'trophy', l: 'Milestone' }, { k: 'welcome', i: 'wave', l: 'Welcome aboard' },
@@ -291,11 +296,8 @@ function postHTML(p) {
   const aud = p.audience === 'staff' ? `${icon('lock')} Staff only` : (p.group ? (p.group.privacy === 'open' ? icon('globe') : icon('lock')) : `${icon('globe')} Everyone`)
   let special = ''
   if (p.type === 'shoutout' && p.shoutee) {
-    const b = BADGES.find(x => x.k === p.badge) || BADGES[0]
-    special = `<div class="shout"><div class="medal"><span class="disc">${icon(b.i)}</span><span class="rib"></span></div><div class="lab"><span class="bar"></span>Shout-out</div>
-      <a class="to" href="/people/${p.shoutee.id}">${avatar(p.shoutee, 48)}<span><span class="n">For <b>${esc(p.shoutee.full_name)}</b></span><br><span class="r">${esc(subline(p.shoutee))}</span></span></a>
-      <div class="q">“${linkify(p.body)}”</div>
-      <span class="badge">${icon(b.i)}${esc(b.l)}</span></div>`
+    const b = badgeOf(p.badge)
+    special = `<div class="so-post"><a class="so-to" href="/people/${p.shoutee.id}">${avatar(p.shoutee, 36)}<span>Shout-out for <b>${esc(p.shoutee.full_name)}</b><br><span class="small muted">${esc(subline(p.shoutee))}</span></span></a>${shoutCard(b.k, linkify(p.body))}</div>`
   }
   if (p.type === 'event' && p.event_start) {
     const d = new Date(p.event_start); const [title, ...rest] = p.body.split('\n'); const my = p.rsvps.find(r => r.user_id === S.me.id)?.status
@@ -507,7 +509,7 @@ async function pageRecognition(main) {
       <button class="btn" style="margin-top:18px;background:#f0fffe;color:var(--teal)" data-a="compose" data-type="shoutout">${icon('star')} Give a shout-out</button></div>
     <div class="card"><div class="card-h"><h3>Most recognised</h3></div><div class="card-b" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px">
       ${top.map((t, i) => `<a class="leader" href="/people/${t.p.id}"><span class="rank">${i + 1}</span>${avatar(t.p, 32)}<span class="n">${esc(t.p.full_name)}</span><span class="c">${t.n}</span></a>`).join('') || '<span class="muted">No shout-outs yet.</span>'}</div>
-      <div class="card-b chips">${BADGES.map(b => `<span class="chip">${icon(b.i)} ${b.l} · ${badgeCount[b.k] || 0}</span>`).join('')}</div></div>
+      <div class="card-b chips">${Object.keys(badgeCount).map(badgeOf).map(b => `<span class="chip">${icon(b.i)} ${esc(b.l)} · ${badgeCount[b.k]}</span>`).join('')}</div></div>
     <div id="feed" style="display:flex;flex-direction:column;gap:16px">${list.map(postHTML).join('')}</div></div>`
 }
 async function pageGroups(main) {
@@ -613,7 +615,7 @@ async function pageProfile(main) {
   api.feed({ userId: p.id, type: 'shoutout', limit: 50 }).then(list => {
     const got = list.filter(x => x.shoutout_to === p.id); const c = {}; got.forEach(x => c[x.badge] = (c[x.badge] || 0) + 1)
     const el = $('#pBadges'); if (!el) return
-    el.innerHTML = `<h3 style="margin:0 0 10px;font-size:15px">Badges received</h3>` + (got.length ? `<div class="badge-list">${BADGES.filter(b => c[b.k]).map(b => `<span class="badge-chip">${icon(b.i)}<b>${b.l}</b>${c[b.k] > 1 ? `<span>×${c[b.k]}</span>` : ''}</span>`).join('')}</div>` : `<p class="small muted" style="margin:0">No badges yet.</p>${me ? '' : `<button class="btn btn-outline btn-sm" style="margin-top:10px" data-a="compose" data-type="shoutout" data-to="${p.id}">${icon('award')} Give ${esc(firstName(p))} a shout-out</button>`}`)
+    el.innerHTML = `<h3 style="margin:0 0 10px;font-size:15px">Badges received</h3>` + (got.length ? `<div class="badge-list">${Object.keys(c).map(badgeOf).map(b => `<span class="badge-chip">${icon(b.i)}<b>${b.l}</b>${c[b.k] > 1 ? `<span>×${c[b.k]}</span>` : ''}</span>`).join('')}</div>` : `<p class="small muted" style="margin:0">No badges yet.</p>${me ? '' : `<button class="btn btn-outline btn-sm" style="margin-top:10px" data-a="compose" data-type="shoutout" data-to="${p.id}">${icon('award')} Give ${esc(firstName(p))} a shout-out</button>`}`)
   }).catch(() => { })
   if (tab === 'about') { $('#feed').innerHTML = `<div class="card card-pad"><div class="about-list">${row('people', `${esc(p.full_name)}, ${p.role === 'learner' ? 'learner' : 'CHT staff'}`)}${row('clock', `Joined CHT Connect ${fmtDate(p.created_at)}`)}</div></div>`; return }
   if (tab === 'recognition') { await renderFeed($('#feed'), { userId: p.id, type: 'shoutout' }, { empty: emptyState('award', 'No shout-outs yet', me ? '' : `<button class="btn btn-primary" data-a="compose" data-type="shoutout" data-to="${p.id}">Be the first</button>`) }); return }
@@ -716,11 +718,23 @@ async function pageAdmin(main) {
       ${tg('learner_create_groups', 'Learners can create groups', 'Off means only staff can create groups.')}
       ${tg('show_staff_emails', 'Show staff email addresses and phone numbers to learners', 'Off means only staff and admins see contact details. Learner emails are never shown to other learners.')}
       <div class="toggle-row"><div><b>Default look for everyone</b><span>People can still pick their own under Appearance.</span></div><button class="btn btn-outline btn-sm" data-a="appearance">${icon('settings')} ${(THEMES.find(x => x.k === (S.settings.theme || 'teal')) || THEMES[0]).n}</button></div>
+      <div class="card card-pad" id="demoCard" style="margin:18px 0;background:var(--bg)"><div class="small muted">Checking test data…</div></div>
       <div class="field" style="margin-top:18px"><label>Community guidelines</label><textarea class="textarea" id="guide" rows="5">${esc(S.settings.community_guidelines || '')}</textarea></div>
       <button class="btn btn-primary" data-a="saveGuide">Save guidelines</button></div>`
+    renderDemoCard()
     $$('[data-set]').forEach(i => i.onchange = async () => { await safe(() => api.setSetting(i.dataset.set, i.checked), 'Setting saved'); S.settings[i.dataset.set] = i.checked })
   }
 }
+async function renderDemoCard() {
+  const el = $('#demoCard'); if (!el) return
+  const d = await api.demoStatus().catch(() => ({ missing: true }))
+  if (d.missing) { el.innerHTML = `<div class="demo-box"><span class="t"><b>Test data</b><span>Run the CHT Connect v1.7 SQL in Supabase once to turn on the test data buttons.</span></span></div>`; return }
+  if (d.demoMode) { el.innerHTML = `<div class="demo-box"><span class="t"><b>Test data</b><span>You are in demo mode, which already uses sample data. The buttons work on the live site.</span></span></div>`; return }
+  const on = d.people > 0
+  el.innerHTML = `<div class="demo-box"><span class="t"><b>Test data ${on ? '<span class="pill ok" style="margin-left:6px">Loaded</span>' : ''}</b><span>${on ? `${d.people} sample people, ${d.groups} groups, ${d.posts} posts and ${d.chats} chats are loaded. Delete removes all of it, and anything people did on it, and leaves real content alone.` : 'Loads sample staff, learners, groups, posts, shout-outs, events, polls, videos, chats, a report and approvals so you can test every feature. Sample people cannot sign in.'}</span></span>
+    ${on ? `<button class="btn btn-danger" data-a="demoClear">${icon('trash')} Delete test data</button>` : `<button class="btn btn-primary" data-a="demoLoad">${icon('plus')} Load test data</button>`}</div>`
+}
+
 function userTable(users) {
   return `<table class="tbl"><thead><tr><th>Name</th><th>Email</th><th>Course or role</th><th>Joined</th><th>Type</th><th>Status</th></tr></thead><tbody>${users.map(u => `<tr>
     <td><a href="/people/${u.id}" style="display:flex;gap:10px;align-items:center;font-weight:600">${avatar(u, 32)}${esc(u.full_name)}</a></td><td>${esc(u.email || '')}</td><td class="muted">${esc(u.role === 'learner' ? u.course || '' : u.job_title || '')}</td><td class="nowrap">${fmtDate(u.created_at)}</td>
@@ -829,7 +843,7 @@ function openComposer({ type = 'update', groupId = '', to = '' } = {}) {
     sync()
   }
   const thumbs = () => { $('#cThumbs', o).innerHTML = st.media.map((u, i) => `<div class="th"><img src="${esc(u)}" alt=""><button type="button" data-rmm="${i}" aria-label="Remove">${icon('x')}</button></div>`).join(''); $$('[data-rmm]', o).forEach(b => b.onclick = () => { st.media.splice(+b.dataset.rmm, 1); thumbs(); sync() }) }
-  $$('.cp-tool[data-tool]', o).forEach(b => b.onclick = () => { st.tool = st.tool === b.dataset.tool ? null : b.dataset.tool; draw() })
+  $$('.cp-tool[data-tool]', o).forEach(b => b.onclick = () => { if (b.dataset.tool === 'shoutout') { closeModal(); return openShoutout({ groupId: $('#cGroup', o)?.value || '' }) } st.tool = st.tool === b.dataset.tool ? null : b.dataset.tool; draw() })
   $('#cEmoji', o).onclick = (e) => openEmojiPicker(e.currentTarget, (em) => insertAtCursor(text, em))
   $('[data-close]', o).onclick = closeModal
   text.oninput = () => { text.style.height = 'auto'; text.style.height = Math.min(Math.max(text.scrollHeight, 110), 320) + 'px'; sync() }
@@ -869,6 +883,64 @@ function openComposer({ type = 'update', groupId = '', to = '' } = {}) {
   }
   draw(); setTimeout(() => text.focus(), 40)
   if (to) api.profile(to).then(p => { if (p) { st.shoutTo = p; draw() } })
+}
+
+const CUSTOM_ICONS = ['star', 'heart', 'sparkle', 'flame', 'target', 'sun', 'music', 'trophy', 'rocket', 'handshake', 'bulb', 'cap', 'chefhat', 'cocktail', 'coffee', 'utensils', 'cake', 'smile', 'like', 'check']
+const CUSTOM_COL = { fg: '#072b31', tint: '#d9fff6', card: '#5efcdb' }
+// a custom badge is stored as "custom|icon|Reason"
+const badgeOf = (k) => { if (k && k.startsWith('custom|')) { const [, i, ...l] = k.split('|'); return { k, i: CUSTOM_ICONS.includes(i) ? i : 'star', l: l.join('|') || 'Shout-out', custom: true } } return BADGES.find(x => x.k === k) || BADGES[0] }
+const badgeCol = (b) => b.custom ? CUSTOM_COL : (BADGE_COL[b.k] || BADGE_COL.above)
+const shoutCard = (k, msgHTML) => { const b = badgeOf(k), c = badgeCol(b)
+  return `<div class="so-card" style="background:${c.card}"><i class="cf a"></i><i class="cf b"></i><i class="cf c"></i><i class="cf d"></i>
+    <span class="so-disc" style="color:${c.card}">${icon(b.i)}</span><div class="so-cap">${esc(b.l.toUpperCase())}</div><div class="so-msg">${msgHTML}</div></div>` }
+
+function openShoutout({ to = '', groupId = '' } = {}) {
+  const st = { who: null, badge: 'above', ownIcon: 'star', ownLabel: '' }
+  const key = () => st.badge === 'own' ? `custom|${st.ownIcon}|${(st.ownLabel || 'Shout-out').replace(/\|/g, '/')}` : st.badge
+  const writable = S.groups.filter(g => g.my_status === 'active' && (g.posting === 'members' || g.my_role === 'admin' || isAdmin()))
+  const homeOk = isStaff() || setting('learner_home_posts')
+  if (!groupId && !homeOk && writable[0]) groupId = writable[0].id
+  const o = modal(`<div class="so">
+    <div class="so-l"><div class="so-h"><h2>Give a shout-out</h2></div>
+      <div class="so-step"><div class="so-lab">1. Who are you recognising?</div><div id="soWho"></div></div>
+      <div class="so-step"><div class="so-lab">2. Pick a badge</div><div class="so-tiles">${BADGES.map(b => { const c = BADGE_COL[b.k]; return `<button type="button" class="so-tile" data-b="${b.k}" aria-pressed="false"><span class="ti" style="background:${c.tint};color:${c.fg}">${icon(b.i)}</span><span class="tn">${b.l}</span><span class="tk">${icon('check')}</span></button>` }).join('')}<button type="button" class="so-tile own" data-b="own" aria-pressed="false"><span class="ti" style="background:${CUSTOM_COL.tint};color:${CUSTOM_COL.fg}">${icon('plus')}</span><span class="tn">Your own</span><span class="tk">${icon('check')}</span></button></div>
+        <div class="so-own hidden" id="soOwn"><input class="input" id="soOwnL" maxlength="28" placeholder="Name your own badge, for example Calm under pressure"><div class="so-icons">${CUSTOM_ICONS.map(i => `<button type="button" data-i="${i}" aria-label="${i}" title="${i}">${icon(i)}</button>`).join('')}</div></div></div>
+      <div class="so-step"><label class="so-lab" for="soMsg">3. Say why</label><textarea id="soMsg" class="so-text mentionable" maxlength="1000" placeholder="What did they do that made your day?"></textarea></div>
+      <div class="so-where"><label class="cp-pill">${icon('users')}<select id="soGroup" aria-label="Post to">${homeOk ? '<option value="">Home feed</option>' : ''}${writable.map(g => `<option value="${g.id}" ${g.id === groupId ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></label></div>
+    </div>
+    <div class="so-r"><div class="so-rh"><span class="so-lab">Preview</span><button class="cp-x" data-close aria-label="Close">${icon('x')}</button></div>
+      <div class="so-prev"><div class="so-line" id="soLine"></div><div id="soCard"></div></div>
+      <p class="so-note" id="soNote"></p>
+      <div class="so-btns"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" id="soSend" disabled>Send shout-out</button></div></div></div>`, 'so-modal')
+  const msg = $('#soMsg', o)
+  const sync = () => {
+    $$('.so-tile', o).forEach(t => { const on = t.dataset.b === st.badge; t.classList.toggle('on', on); t.setAttribute('aria-pressed', on) })
+    const name = st.who ? esc(st.who.full_name) : 'someone'
+    $('#soLine', o).innerHTML = `<b>${esc(S.me.full_name)}</b> gave <b>${name}</b> a shout-out`
+    $('#soOwn', o).classList.toggle('hidden', st.badge !== 'own')
+    $$('.so-icons button', o).forEach(b => b.classList.toggle('on', b.dataset.i === st.ownIcon))
+    $('.so-tile.own .ti', o).innerHTML = icon(st.badge === 'own' ? st.ownIcon : 'plus')
+    $('#soCard', o).innerHTML = shoutCard(key(), msg.value.trim() ? esc(msg.value.trim()) : '<span style="opacity:.6">Your message shows up here.</span>')
+    const g = S.groups.find(x => x.id === $('#soGroup', o).value), first = st.who ? esc(firstName(st.who)) : 'they'
+    $('#soNote', o).innerHTML = `Posts to <b>${g ? esc(g.name) : 'Everyone'}</b>${st.who ? ` and ${first} gets a notification. The badge goes on ${first}'s profile.` : '.'}`
+    $('#soSend', o).disabled = !(st.who && msg.value.trim() && (st.badge !== 'own' || st.ownLabel.trim()))
+  }
+  personPicker($('#soWho', o), null, (p) => { st.who = p; sync() })
+  $$('.so-tile', o).forEach(t => t.onclick = () => { st.badge = t.dataset.b; sync(); if (st.badge === 'own') $('#soOwnL', o).focus() })
+  $('#soOwnL', o).oninput = (e) => { st.ownLabel = e.target.value; sync() }
+  $$('.so-icons button', o).forEach(b => b.onclick = () => { st.ownIcon = b.dataset.i; sync() })
+  msg.oninput = sync; $('#soGroup', o).onchange = sync
+  $('#soSend', o).onclick = async () => {
+    $('#soSend', o).disabled = true
+    const rec = { type: 'shoutout', shoutout_to: st.who.id, badge: key(), body: encodeMentions(msg, msg.value.trim()), media: [], group_id: $('#soGroup', o).value || null, audience: 'everyone' }
+    const p = await safe(() => api.createPost(rec), 'Shout-out sent')
+    if (!p) { sync(); return }
+    closeModal()
+    const feed = $('#feed')
+    if (feed && ['home', 'recognition'].includes(S.route.page) || (S.route.page === 'g' && S.route.id === rec.group_id)) { feed?.querySelector('.empty')?.remove(); feed?.insertAdjacentHTML('afterbegin', postHTML(p)); observePosts() }
+  }
+  sync()
+  if (to) api.profile(to).then(p => { if (p) { st.who = p; personPicker($('#soWho', o), p, (x) => { st.who = x; sync() }); sync(); msg.focus() } })
 }
 
 function personPicker(el, current, onPick, { exclude = [] } = {}) {
@@ -938,7 +1010,9 @@ function openProfileEditor() {
 
 // ------------------------------------------------------------------ actions
 const A = {
-  compose: (el) => openComposer({ type: el.dataset.type || 'update', groupId: el.dataset.group || (S.route.page === 'g' ? S.route.id : ''), to: el.dataset.to }),
+  async demoLoad(el) { el.disabled = true; el.textContent = 'Loading…'; const r = await safe(() => api.demoLoad(), 'Test data loaded'); if (r) { await loadGroups(); refreshCounts(); } renderDemoCard() },
+  async demoClear(el) { if (!confirm('Delete all test data? This removes the sample people and everything they posted. Your real content stays.')) return; el.disabled = true; el.textContent = 'Deleting…'; const r = await safe(() => api.demoClear(), 'Test data deleted'); if (r) { await loadGroups(); refreshCounts() } renderDemoCard() },
+  compose: (el) => el.dataset.type === 'shoutout' ? openShoutout({ to: el.dataset.to, groupId: el.dataset.group || (S.route.page === 'g' ? S.route.id : '') }) : openComposer({ type: el.dataset.type || 'update', groupId: el.dataset.group || (S.route.page === 'g' ? S.route.id : ''), to: el.dataset.to }),
   async like(el) { if (S.longPressed) { S.longPressed = false; return } const p = S.posts.get(el.dataset.id); const mine = p.reactions.find(r => r.user_id === S.me.id); popEmoji(el, mine ? null : '👍'); await safe(() => api.react(p.id, mine ? null : 'like')); refreshPost(p.id) },
   async react(el) {
     closeFloating(); document.activeElement?.blur?.(); $$('.rx-wrap.open').forEach(w => w.classList.remove('open')); popEmoji(el, rx(el.dataset.t).e)

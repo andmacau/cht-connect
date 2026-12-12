@@ -228,6 +228,9 @@ function supabaseApi() {
     },
     async allUsers() { const { data, error } = await sb.rpc('admin_users'); err(error); return data },
     async trends() { const { data } = await sb.rpc('admin_trends'); return data || {} },
+    async demoStatus() { const { data, error } = await sb.rpc('demo_status'); if (error) return { missing: true }; return data },
+    async demoLoad() { const { data, error } = await sb.rpc('demo_load'); err(error); return data },
+    async demoClear() { const { data, error } = await sb.rpc('demo_clear'); err(error); return data },
     async stats() { const { data, error } = await sb.rpc('admin_stats'); err(error); return data },
 
     async search(q) {
@@ -495,6 +498,9 @@ function demoApi() {
     },
     async profile(u) { return wait(prof(u)) },
     async email(u) { const p = prof(u); return (u === me || isAdmin() || (p.role !== 'learner' && (isStaff() || db.settings.show_staff_emails))) ? p.id + '@cht.edu.au' : null },
+    async demoStatus() { return { people: 0, groups: 0, posts: 0, chats: 0, demoMode: true } },
+    async demoLoad() { return { people: 0 } },
+    async demoClear() { return { removed_people: 0 } },
     async trends() { const r = (a) => Array.from({ length: 14 }, (_, i) => Math.max(0, Math.round(a + Math.sin(i / 2) * a / 3 + i * a / 20))); return { members: r(8).map((v, i) => 4 + i), posts: r(3), pending: r(1), reports: r(0.6) } },
     async updateProfile(patch, u = me) { Object.assign(prof(u), patch) },
     async upload(file) { return new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(file) }) },

@@ -1134,3 +1134,6 @@ a.mention:hover,a.tag:hover{text-decoration:underline!important}
 
 /* slim onboarding bar */
 .ob-mini b{font-weight:600}
+.topbar .brand img.mark{background:var(--teal);border-radius:50%;padding:3px;box-sizing:border-box}
+@media (max-width:1024px){ .topbar .brand .word{display:inline !important} }
+@media (max-width:420px){ .topbar .search{display:none} }

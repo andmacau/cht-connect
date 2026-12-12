@@ -10,7 +10,7 @@ const POST_SELECT = `*,
   poll_votes(option_index,user_id),
   rsvps(status,user_id),
   saved_posts(user_id),
-  comments(count),
+  comments!comments_post_id_fkey(count),
   post_views(count)`
 
 const norm = (r, me) => ({
@@ -199,7 +199,7 @@ function supabaseApi() {
       const { error } = await sb.from('reports').insert({ post_id: postId || null, comment_id: commentId || null, reporter_id: uid, reason }); err(error)
     },
     async reports() {
-      const { data, error } = await sb.from('reports').select(`*, reporter:profiles!reports_reporter_id_fkey(${PROFILE_COLS}), post:posts(id,body,type,author_id,hidden), comment:comments(id,body,hidden)`).order('created_at', { ascending: false }).limit(100); err(error); return data
+      const { data, error } = await sb.from('reports').select(`*, reporter:profiles!reports_reporter_id_fkey(${PROFILE_COLS}), post:posts!reports_post_id_fkey(id,body,type,author_id,hidden), comment:comments!reports_comment_id_fkey(id,body,hidden)`).order('created_at', { ascending: false }).limit(100); err(error); return data
     },
     async resolveReport(r, action) {
       if (action === 'hide') {

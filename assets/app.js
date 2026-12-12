@@ -1568,11 +1568,16 @@ function openAppearance() {
 S.unseen = {}
 const unseenFor = (gid) => S.unseen[gid || ''] || 0
 const homeUnseen = () => unseenFor(null) + myGroups().reduce((t, g) => t + unseenFor(g.id), 0)
-async function refreshUnseen() {
+// coalesce bursts (e.g. many posts arriving at once) into one call every 2 seconds at most
+let unseenTimer = null, unseenBusy = false
+function refreshUnseen() { if (unseenTimer) return; unseenTimer = setTimeout(async () => { unseenTimer = null; if (unseenBusy) return refreshUnseen(); unseenBusy = true; try { await refreshUnseenNow() } finally { unseenBusy = false } }, 2000) }
+async function refreshUnseenNow() {
   const rows = await api.unseen().catch(() => []); S.unseen = {}; rows.forEach(r => S.unseen[r.group_id || ''] = r.n)
   if ($('#left') && S.me?.status === 'active') { $('#left').innerHTML = leftNav(); const h = $('.topnav a[href="/"]'); if (h) { h.querySelector('.dot.new')?.remove(); const n = homeUnseen(); if (n) h.insertAdjacentHTML('beforeend', `<span class="dot new">${n > 99 ? '99+' : n}</span>`) } }
 }
 async function loadGroups() { S.groups = await api.groups().catch(() => []) }
+let countsTimer = null
+const refreshCountsSoon = () => { clearTimeout(countsTimer); countsTimer = setTimeout(refreshCounts, 1200) }
 async function refreshCounts() {
   const [n, c] = await Promise.all([api.notifications().catch(() => []), api.chats().catch(() => [])])
   S.notifUnread = n.filter(x => !x.read_at).length
@@ -1593,9 +1598,9 @@ async function boot() {
   if (S.me.status !== 'active') return route()
   ;[S.settings] = await withTimeout(Promise.all([api.settings().catch(() => ({})), loadGroups(), loadEmoji()]), 15000, 'Loading your groups').catch(e => { window.__chtFail && window.__chtFail(e.message); throw e })
   if (!new URLSearchParams(location.search).get('theme')) applyTheme(myTheme() || S.settings.theme || 'teal')
-  await Promise.all([refreshCounts(), refreshUnseen()])
+  await Promise.all([refreshCounts(), refreshUnseenNow()])
   api.live({
-    onNotification: (n) => { refreshCounts(); if (n.type === 'shoutout') toast('You got a shout-out! 🎉') },
+    onNotification: (n) => { refreshCountsSoon(); if (n.type === 'shoutout') toast('You got a shout-out! 🎉') },
     onPost: (p) => {
       if (p.author_id === S.me.id) return
       setTimeout(refreshUnseen, 800)
@@ -1605,7 +1610,7 @@ async function boot() {
       pill.innerHTML = `${icon('chevronL', 'style="transform:rotate(90deg)"')} ${S.pendingNew} new post${S.pendingNew === 1 ? '' : 's'}`
     },
     onComment: (c) => { if (S.openComments.has(c.post_id) && $('#cm-' + c.post_id)) loadComments(c.post_id); if (STUDIO.post?.id === c.post_id && $('#stcm')) loadComments(c.post_id, '#stcm') },
-    onMessage: (m) => { if (S.route.page === 'chats' && m.chat_id === S.chatId) { renderMessages(); api.readChat(m.chat_id) } else refreshCounts(); if (S.route.page === 'chats' && !S.route.id) route() },
+    onMessage: (m) => { if (S.route.page === 'chats' && m.chat_id === S.chatId) { renderMessages(); api.readChat(m.chat_id) } else refreshCountsSoon(); if (S.route.page === 'chats' && !S.route.id) route() },
   })
   route()
   let seen = false; try { seen = !!localStorage.getItem('cht-connect-tour-' + S.me.id) } catch { }

@@ -1189,7 +1189,7 @@ async function studioGo() {
   const body = title + (rest ? '\n' + rest : '')
   let p = STUDIO.post
   if (p) { await safe(() => api.updatePost(p.id, { live_status: 'live', live_started_at: new Date().toISOString(), body })) ; p = await api.post(p.id) }
-  else p = await safe(() => api.createPost({ type: 'live', live_source: 'app', live_status: 'live', live_started_at: new Date().toISOString(), body, group_id: $('#stGroup')?.value || null, audience: STUDIO.rec.audience || 'everyone' }))
+  else { const gb = $('[data-a=stGo]'); if (gb) { gb.disabled = true; gb.textContent = 'Starting…' } p = await safe(() => withTimeout(api.createPost({ type: 'live', live_source: 'app', live_status: 'live', live_started_at: new Date().toISOString(), body, group_id: $('#stGroup')?.value || null, audience: STUDIO.rec.audience || 'everyone' }), 15000, 'Starting the live')); if (!p && gb) { gb.disabled = false; gb.innerHTML = icon('live') + ' Go live' } }
   if (!p) return
   STUDIO.post = p; STUDIO.t0 = Date.now(); S.posts.set(p.id, p); S.openComments.add(p.id)
   await STUDIO.host.start(p.id)
@@ -1198,13 +1198,13 @@ async function studioGo() {
 }
 async function studioEnd() {
   if (!confirm('End the live for everyone?')) return
-  STUDIO.host.stop(); clearInterval(STUDIO.timer)
-  if (STUDIO.post) await safe(() => api.updatePost(STUDIO.post.id, { live_status: 'ended' }))
   const pid = STUDIO.post?.id
+  try { STUDIO.host?.stop() } catch { }
+  clearInterval(STUDIO.timer)
   STUDIO.host = null; STUDIO.post = null; STUDIO.t0 = 0
   $('#studio')?.remove(); $('#studioMini')?.remove()
   toast('Live ended')
-  if (pid) refreshPost(pid)
+  if (pid) { await safe(() => withTimeout(api.updatePost(pid, { live_status: 'ended' }), 15000, 'Saving the end of the live')); refreshPost(pid) }
 }
 window.addEventListener('beforeunload', (e) => { if (STUDIO.t0) { e.preventDefault(); e.returnValue = '' } })
 

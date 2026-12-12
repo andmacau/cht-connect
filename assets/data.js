@@ -1,6 +1,7 @@
 // CHT Connect data layer. Same API for Supabase (live) and demo (in memory).
 const CFG = window.CHT_CONNECT_CONFIG || {}
 const PROFILE_COLS = 'id,full_name,avatar_url,role,job_title,course,campus,department'
+const PROFILE_ALL = 'id,full_name,role,status,job_title,department,campus,course,intake,bio,phone,avatar_url,cover_url,birthday,started_on,created_at,last_seen_at,onboarded_at'
 const POST_SELECT = `*,
   author:profiles!posts_author_id_fkey(${PROFILE_COLS}),
   shoutee:profiles!posts_shoutout_to_fkey(${PROFILE_COLS}),
@@ -47,7 +48,7 @@ function supabaseApi() {
       const { data } = await sb.auth.getSession()
       uid = data.session?.user?.id || null
       if (!uid) return null
-      const { data: p, error } = await sb.from('profiles').select('*').eq('id', uid).maybeSingle()
+      const { data: p, error } = await sb.from('profiles').select(PROFILE_ALL).eq('id', uid).maybeSingle()
       err(error)
       sb.rpc('touch_seen').then(() => {})
       return p
@@ -162,13 +163,14 @@ function supabaseApi() {
     async addMember(gid, userId) { const { error } = await sb.rpc('add_group_member', { g: gid, u: userId }); err(error) },
 
     async people({ q, role } = {}) {
-      let x = sb.from('profiles').select('*').eq('status', 'active').order('full_name').limit(200)
+      let x = sb.from('profiles').select(PROFILE_ALL).eq('status', 'active').order('full_name').limit(200)
       if (q) x = x.or(`full_name.ilike.%${q.replace(/[,()]/g, ' ')}%,job_title.ilike.%${q.replace(/[,()]/g, ' ')}%,course.ilike.%${q.replace(/[,()]/g, ' ')}%`)
       if (role === 'staff') x = x.in('role', ['staff', 'admin'])
       if (role === 'learner') x = x.eq('role', 'learner')
       const { data, error } = await x; err(error); return data
     },
-    async profile(id) { const { data, error } = await sb.from('profiles').select('*').eq('id', id).maybeSingle(); err(error); return data },
+    async profile(id) { const { data, error } = await sb.from('profiles').select(PROFILE_ALL).eq('id', id).maybeSingle(); err(error); return data },
+    async email(id) { const { data } = await sb.rpc('contact_email', { u: id }); return data || null },
     async updateProfile(patch, id = uid) { const { error } = await sb.from('profiles').update(patch).eq('id', id); err(error) },
     async upload(file) {
       const ext = (file.name.split('.').pop() || 'jpg').toLowerCase()
@@ -224,7 +226,8 @@ function supabaseApi() {
       }
       const { error } = await sb.from('reports').update({ status: action === 'hide' ? 'actioned' : 'dismissed', resolved_by: uid, resolved_at: new Date().toISOString() }).eq('id', r.id); err(error)
     },
-    async allUsers() { const { data, error } = await sb.from('profiles').select('*').order('created_at', { ascending: false }); err(error); return data },
+    async allUsers() { const { data, error } = await sb.rpc('admin_users'); err(error); return data },
+    async trends() { const { data } = await sb.rpc('admin_trends'); return data || {} },
     async stats() { const { data, error } = await sb.rpc('admin_stats'); err(error); return data },
 
     async search(q) {
@@ -491,6 +494,8 @@ function demoApi() {
       return wait(l.sort((a, b) => a.full_name.localeCompare(b.full_name)))
     },
     async profile(u) { return wait(prof(u)) },
+    async email(u) { const p = prof(u); return (u === me || isAdmin() || (p.role !== 'learner' && (isStaff() || db.settings.show_staff_emails))) ? p.id + '@cht.edu.au' : null },
+    async trends() { const r = (a) => Array.from({ length: 14 }, (_, i) => Math.max(0, Math.round(a + Math.sin(i / 2) * a / 3 + i * a / 20))); return { members: r(8).map((v, i) => 4 + i), posts: r(3), pending: r(1), reports: r(0.6) } },
     async updateProfile(patch, u = me) { Object.assign(prof(u), patch) },
     async upload(file) { return new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(file) }) },
 

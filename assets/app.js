@@ -6,15 +6,16 @@ import { fluent, emojify, onlyEmoji, REACTIONS, rx, openEmojiPicker, insertAtCur
 
 const CFG = window.CHT_CONNECT_CONFIG || {}
 const LOGO = CFG.LOGO_URL || 'https://cht.edu.au/wp-content/uploads/2022/04/cht_logo_web_land.svg'
+const LOGO_MARK = CFG.LOGO_MARK_URL || 'https://cht.edu.au/wp-content/uploads/2022/04/cht_logomark_webb.png'
 const LOGO_WHITE = CFG.LOGO_WHITE_URL || 'https://cht.edu.au/wp-content/uploads/2022/04/cht_logo_wht.svg'
 const api = createApi()
 const $ = (s, r = document) => r.querySelector(s)
 const $$ = (s, r = document) => [...r.querySelectorAll(s)]
 
 const BADGES = [
-  { k: 'above', e: '🚀', l: 'Above and beyond' }, { k: 'team', e: '🤝', l: 'Team player' }, { k: 'learner', e: '⭐', l: 'Learner star' },
-  { k: 'service', e: '🍽️', l: 'Great service' }, { k: 'milestone', e: '🏆', l: 'Milestone' }, { k: 'welcome', e: '👋', l: 'Welcome aboard' },
-  { k: 'trainer', e: '🎓', l: 'Top trainer' }, { k: 'idea', e: '💡', l: 'Bright idea' },
+  { k: 'above', i: 'rocket', l: 'Above and beyond' }, { k: 'team', i: 'handshake', l: 'Team player' }, { k: 'learner', i: 'star', l: 'Learner star' },
+  { k: 'service', i: 'utensils', l: 'Great service' }, { k: 'milestone', i: 'trophy', l: 'Milestone' }, { k: 'welcome', i: 'wave', l: 'Welcome aboard' },
+  { k: 'trainer', i: 'cap', l: 'Top trainer' }, { k: 'idea', i: 'bulb', l: 'Bright idea' },
 ]
 const GROUP_COLOURS = ['#072b31', '#0f5560', '#235a7a', '#3b4a6b', '#4b5d2e', '#7a3e48', '#8a5a2b', '#5b4a7a']
 const AV_COLOURS = ['#0f5560', '#235a7a', '#3b4a6b', '#4b5d2e', '#7a3e48', '#8a5a2b', '#5b4a7a', '#145660', '#2d6a4f']
@@ -81,6 +82,12 @@ function menuAt(el, html) {
   m.style.left = Math.max(10, Math.min(r.right - w, innerWidth - w - 10)) + 'px'
   return m
 }
+
+const sparkline = (arr) => { if (!arr || arr.length < 2) return '<svg class="spark" viewBox="0 0 120 32"></svg>'; const mx = Math.max(...arr, 1), mn = Math.min(...arr, 0), w = 120, h = 30
+  const pts = arr.map((v, i) => [i * w / (arr.length - 1), h - 2 - (v - mn) / (mx - mn || 1) * (h - 6)])
+  const d = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ')
+  return `<svg class="spark" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"><path d="${d} L120 32 L0 32Z" class="sa"/><path d="${d}" class="sl"/><circle cx="${pts.at(-1)[0]}" cy="${pts.at(-1)[1]}" r="2.5" class="sd"/></svg>` }
+const emptyState = (ic, text, btn = '') => `<div class="card empty">${icon(ic)}<h3>${text}</h3>${btn}</div>`
 
 // ------------------------------------------------------------------ routing
 const slug = (n) => String(n || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
@@ -192,12 +199,12 @@ function renderShell() {
     ['events', '/events', 'calendar', 'Events'], ['chats', '/chats', 'chat', 'Chats'],
   ]
   const act = (k) => (r.page === k || (k === 'groups' && r.page === 'g') || (k === 'people' && r.page === 'u')) ? 'active' : ''
-  const wide = ['chats', 'admin', 'g', 'u', 'groups', 'people'].includes(r.page)
+  const wide = r.page !== 'home'
   if (!$('#app')) {
     document.body.innerHTML = `<header class="topbar" id="top"></header><div id="app"></div><nav class="bottom-nav" id="bnav"></nav>`
   }
   $('#top').innerHTML = `
-    <a class="brand" href="/"><img src="${LOGO}" alt="CHT"><span class="word">Connect</span></a>
+    <a class="brand" href="/"><img class="mark" src="${LOGO_MARK}" alt="" onerror="this.remove()"><span class="word"><b>CHT</b> Connect</span></a>
     <nav class="topnav">${nav.map(([k, h, i, l]) => `<a href="${h}" class="${act(k)}" title="${l}" aria-label="${l}">${icon(i)}${k === 'chats' && S.chatUnread ? `<span class="dot">${S.chatUnread}</span>` : ''}${k === 'home' && homeUnseen() ? `<span class="dot new">${homeUnseen() > 99 ? '99+' : homeUnseen()}</span>` : ''}</a>`).join('')}</nav>
     <div class="topright">
       <form class="search" id="searchForm" role="search">${icon('search')}<input id="q" placeholder="Search CHT Connect" value="${esc(r.page === 'search' ? r.q.get('q') || '' : '')}"></form>
@@ -235,7 +242,7 @@ function leftNav() {
     ${item('guides', '/guides', 'book', 'Guides')}
     ${isAdmin() ? item('admin', '/admin', 'shield', 'Admin centre') : ''}
     <div class="nav-title">Your groups ${isStaff() || setting('learner_create_groups') ? '<a href="#" data-a="newGroup">+ Create</a>' : ''}</div>
-    ${gs.map(g => { const n = unseenFor(g.id); return `<a href="${gh(g)}" class="${r.page === 'g' && r.id === g.id ? 'active' : ''} ${n ? 'has-new' : ''}"><span class="gtile" style="background:${esc(g.colour || '#072b31')}">${esc(initials(g.name))}</span><span>${esc(g.name)}</span>${n ? `<span class="new-count">${n > 9 ? '9+' : n}</span>` : ''}</a>` }).sort((a, b) => b.includes('has-new') - a.includes('has-new')).join('') || '<div class="foot">You have not joined any groups yet.</div>'}
+    ${gs.map(g => { const n = unseenFor(g.id); return `<a href="${gh(g)}" class="${r.page === 'g' && r.id === g.id ? 'active' : ''} ${n ? 'has-new' : ''}">${gtile(g)}<span>${esc(g.name)}</span>${n ? `<span class="new-count">${n > 9 ? '9+' : n}</span>` : ''}</a>` }).sort((a, b) => b.includes('has-new') - a.includes('has-new')).join('') || '<div class="foot">You have not joined any groups yet.</div>'}
   </nav>
   <div class="foot">Complete Hospitality Training · RTO 3722<br><a href="#" data-a="guidelines">Community guidelines</a> · <a href="mailto:info@cht.edu.au">Help</a></div>`
 }
@@ -248,10 +255,11 @@ async function renderRight() {
   if (!$('#rEvents')) return
   $('#rEvents').innerHTML = `<div class="card-h"><h3>Upcoming events</h3><a href="/events">See all</a></div><div class="card-b w-list">${
     events.slice(0, 3).map(e => { const d = new Date(e.event_start); return `<a class="w-item" href="/posts/${e.id}"><span class="mini-date"><span class="m">${MONTHS[d.getMonth()]}</span><span class="d">${d.getDate()}</span></span><span class="t"><b>${esc(e.body.split('\n')[0])}</b><span>${DAYS[d.getDay()]} ${fmtTime(d)} · ${e.rsvps.filter(r => r.status === 'going').length} going</span></span></a>` }).join('')
-    || '<div class="muted small" style="padding:6px 8px">Nothing coming up.</div>'}</div>`
+    }</div>`
+  if (!events.length) $('#rEvents').remove()
   const tally = {}; rec.forEach(p => { if (p.shoutee) { tally[p.shoutee.id] = tally[p.shoutee.id] || { p: p.shoutee, n: 0 }; tally[p.shoutee.id].n++ } })
   const top = Object.values(tally).sort((a, b) => b.n - a.n).slice(0, 5)
-  $('#rRecog').innerHTML = `<div class="card-h"><h3>Most recognised this month</h3><a href="/recognition">Wall</a></div><div class="card-b">${
+  $('#rRecog').innerHTML = !top.length ? `<div class="card-b" style="padding-top:14px"><b style="display:block;margin-bottom:4px">Recognise someone</b><span class="small muted">Shout-outs show up on the Recognition wall.</span><button class="btn btn-primary btn-sm btn-block" style="margin-top:10px" data-a="compose" data-type="shoutout">${icon('award')} Give a shout-out</button></div>` : `<div class="card-h"><h3>Most recognised this month</h3><a href="/recognition">Wall</a></div><div class="card-b">${
     top.map((t, i) => `<a class="leader" href="/people/${t.p.id}"><span class="rank">${i + 1}</span>${avatar(t.p, 32)}<span class="n">${esc(t.p.full_name)}</span><span class="c">${t.n}</span></a>`).join('')
     || '<div class="muted small" style="padding:6px 8px">No shout-outs yet. Be the first.</div>'}
     <button class="btn btn-ghost btn-sm btn-block" style="margin-top:8px" data-a="compose" data-type="shoutout">${icon('star')} Give a shout-out</button></div>`
@@ -260,7 +268,8 @@ async function renderRight() {
   $('#rBdays').innerHTML = `<div class="card-h"><h3>Celebrations</h3></div><div class="card-b w-list">${
     [...soon.map(x => `<a class="w-item" href="/people/${x.p.id}">${avatar(x.p, 32)}<span class="t"><b>${esc(x.p.full_name)}</b><span>Birthday ${x.n.toDateString() === today.toDateString() ? 'today' : DAYS[x.n.getDay()]}</span></span></a>`),
       ...ann.map(x => `<a class="w-item" href="/people/${x.p.id}">${avatar(x.p, 32)}<span class="t"><b>${esc(x.p.full_name)}</b><span>${x.y} year${x.y > 1 ? 's' : ''} at CHT · ${fmtDate(x.n)}</span></span></a>`)].join('')
-    || `<div class="muted small" style="padding:6px 8px">No birthdays or work anniversaries this week.</div>`}</div>`
+    }</div>`
+  if (!soon.length && !ann.length) $('#rBdays').remove()
 }
 
 // ------------------------------------------------------------------ posts
@@ -283,10 +292,10 @@ function postHTML(p) {
   let special = ''
   if (p.type === 'shoutout' && p.shoutee) {
     const b = BADGES.find(x => x.k === p.badge) || BADGES[0]
-    special = `<div class="shout"><div class="medal"><span class="disc">${fluent(b.e, 'emj')}</span><span class="rib"></span></div><div class="lab"><span class="bar"></span>Shout-out</div>
+    special = `<div class="shout"><div class="medal"><span class="disc">${icon(b.i)}</span><span class="rib"></span></div><div class="lab"><span class="bar"></span>Shout-out</div>
       <a class="to" href="/people/${p.shoutee.id}">${avatar(p.shoutee, 48)}<span><span class="n">For <b>${esc(p.shoutee.full_name)}</b></span><br><span class="r">${esc(subline(p.shoutee))}</span></span></a>
       <div class="q">“${linkify(p.body)}”</div>
-      <span class="badge">${fluent(b.e, 'emj')}${esc(b.l)}</span></div>`
+      <span class="badge">${icon(b.i)}${esc(b.l)}</span></div>`
   }
   if (p.type === 'event' && p.event_start) {
     const d = new Date(p.event_start); const [title, ...rest] = p.body.split('\n'); const my = p.rsvps.find(r => r.user_id === S.me.id)?.status
@@ -407,7 +416,7 @@ function composerHTML(groupId) {
   if (!canPost) return ''
   const b = (type, i, l) => `<button data-a="compose" data-type="${type}" data-group="${groupId || ''}"><span class="c-${type}">${icon(i)}</span><span class="lbl">${l}</span></button>`
   return `<div class="card composer"><div class="top">${avatar(S.me, 40)}<div class="fake" data-a="compose" data-group="${groupId || ''}">${g ? 'Write something to the group…' : `What's on your mind, ${esc(firstName(S.me))}?`}</div></div>
-    <div class="acts">${b('photo', 'image', 'Photo')}${b('video', 'video', 'Video')}${isStaff() ? b('live', 'live', 'Live') : ''}${b('shoutout', 'award', 'Shout-out')}${b('event', 'calendar', 'Event')}${b('poll', 'poll', 'Poll')}${isStaff() ? b('announcement', 'megaphone', 'Announce') : b('question', 'question', 'Question')}</div></div>`
+    <div class="acts">${b('photo', 'image', 'Photo or video')}${isStaff() ? b('live', 'live', 'Live') : ''}${b('shoutout', 'award', 'Shout-out')}${b('event', 'calendar', 'Event')}${isStaff() ? '' : b('question', 'question', 'Question')}</div></div>`
 }
 
 // ------------------------------------------------------------------ pages
@@ -473,10 +482,17 @@ async function pageSaved(main) {
   main.innerHTML = `<div class="feed"><div class="page-h"><div><h1>Saved</h1><p>Posts you have saved for later.</p></div></div><div id="feed" style="display:flex;flex-direction:column;gap:16px"></div></div>`
   await renderFeed($('#feed'), { saved: true }, { empty: `<div class="card empty">${icon('bookmark')}<h3>Nothing saved</h3><p>Tap Save on any post to keep it here.</p></div>` })
 }
+const GROUP_ICON = (g) => { const n = (g.name + ' ' + (g.kind || '')).toLowerCase(); return /bar|cocktail/.test(n) ? 'cocktail' : /barista|coffee/.test(n) ? 'coffee' : /cook|kitchen|chef|food/.test(n) ? 'chefhat' : /announce/.test(n) || g.kind === 'announcement' ? 'megaphone' : /job|career/.test(n) ? 'briefcase' : /staff|team/.test(n) || g.kind === 'team' ? 'users' : /learner|class|course/.test(n) || g.kind === 'class' ? 'book' : 'groups' }
+const memberText = (n) => n >= 5 ? `${n} members` : ''
+const gtile = (g, lg) => `<span class="gtile ${lg ? 'lg' : ''}" style="background:${esc(g.colour || '#072b31')}">${icon(GROUP_ICON(g))}</span>`
 async function pageEvents(main) {
   const ev = await api.events()
+  const today = new Date(); today.setHours(0, 0, 0, 0)
+  const days = Array.from({ length: 7 }, (_, i) => new Date(today.getTime() + i * 864e5))
+  const on = (d) => ev.filter(e => new Date(e.event_start).toDateString() === d.toDateString())
   main.innerHTML = `<div class="feed"><div class="page-h"><div><h1>Events</h1><p>Classes, graduations, training and team catch-ups.</p></div><button class="btn btn-primary" data-a="compose" data-type="event">${icon('plus')} Create event</button></div>
-    <div id="feed" style="display:flex;flex-direction:column;gap:16px">${ev.map(postHTML).join('') || `<div class="card empty">${icon('calendar')}<h3>No upcoming events</h3><p>Create one to get people together.</p></div>`}</div></div>`
+    <div class="card week"><div class="card-h"><h3>This week</h3><span class="small muted">${fmtDate(days[0])} to ${fmtDate(days[6])}</span></div><div class="week-strip">${days.map((d, i) => { const es = on(d); return `<div class="wd ${i === 0 ? 'today' : ''} ${es.length ? 'has' : ''}"><span class="dn">${i === 0 ? 'Today' : DAYS[d.getDay()]}</span><span class="dd">${d.getDate()}</span>${es.slice(0, 2).map(e => `<a class="we" href="/posts/${e.id}" title="${esc(e.body.split('\n')[0])}">${fmtTime(e.event_start)} ${esc(e.body.split('\n')[0])}</a>`).join('')}${es.length > 2 ? `<span class="small muted">+${es.length - 2} more</span>` : ''}</div>` }).join('')}</div></div>
+    <div id="feed" style="display:flex;flex-direction:column;gap:16px">${ev.map(postHTML).join('') || emptyState('calendar', 'No upcoming events', `<button class="btn btn-primary" data-a="compose" data-type="event">${icon('plus')} Create an event</button>`)}</div></div>`
 }
 async function pageRecognition(main) {
   const list = await api.recognition(365)
@@ -491,22 +507,29 @@ async function pageRecognition(main) {
       <button class="btn" style="margin-top:18px;background:#f0fffe;color:var(--teal)" data-a="compose" data-type="shoutout">${icon('star')} Give a shout-out</button></div>
     <div class="card"><div class="card-h"><h3>Most recognised</h3></div><div class="card-b" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px">
       ${top.map((t, i) => `<a class="leader" href="/people/${t.p.id}"><span class="rank">${i + 1}</span>${avatar(t.p, 32)}<span class="n">${esc(t.p.full_name)}</span><span class="c">${t.n}</span></a>`).join('') || '<span class="muted">No shout-outs yet.</span>'}</div>
-      <div class="card-b chips">${BADGES.map(b => `<span class="chip">${fluent(b.e, 'emj')} ${b.l} · ${badgeCount[b.k] || 0}</span>`).join('')}</div></div>
+      <div class="card-b chips">${BADGES.map(b => `<span class="chip">${icon(b.i)} ${b.l} · ${badgeCount[b.k] || 0}</span>`).join('')}</div></div>
     <div id="feed" style="display:flex;flex-direction:column;gap:16px">${list.map(postHTML).join('')}</div></div>`
 }
 async function pageGroups(main) {
   S.groups = await api.groups()
-  const tab = S.route.q.get('tab') || 'all'
+  const tab = S.route.q.get('tab') || (myGroups().length ? 'mine' : 'all')
   const filt = { all: () => true, mine: g => g.my_status === 'active', class: g => g.kind === 'class', team: g => g.kind === 'team' || g.audience === 'staff' }
-  const card = (g) => `<a class="card g-card" href="${gh(g)}"><div class="cv" style="background:${esc(g.colour || '#072b31')}"><div class="pattern"></div></div>
+  const card = (g) => `<a class="card g-card" href="${gh(g)}"><div class="cv" style="background:${esc(g.colour || '#072b31')}">${g.cover_url ? `<img src="${esc(g.cover_url)}" alt="">` : `<div class="pattern"></div><span class="g-ico">${icon(GROUP_ICON(g))}</span>`}</div>
     <div class="bd"><h4>${esc(g.name)}</h4><p>${esc(g.description || '')}</p>
-    <div class="ft"><span>${g.privacy === 'open' ? icon('globe', 'style="width:13px;height:13px;vertical-align:-2px"') + ' Open' : icon('lock', 'style="width:13px;height:13px;vertical-align:-2px"') + (g.privacy === 'closed' ? ' Closed' : ' Secret')} · ${g.member_count} member${g.member_count === 1 ? '' : 's'}</span>
+    <div class="ft"><span>${g.privacy === 'open' ? icon('globe', 'style="width:13px;height:13px;vertical-align:-2px"') + ' Open' : icon('lock', 'style="width:13px;height:13px;vertical-align:-2px"') + (g.privacy === 'closed' ? ' Closed' : ' Secret')}${memberText(g.member_count) ? ' · ' + memberText(g.member_count) : ''}</span>
     ${g.my_status === 'active' ? '<span class="pill ok">Joined</span>' : g.my_status === 'pending' ? '<span class="pill warn">Requested</span>' : `<button class="btn btn-sm btn-ghost" data-a="join" data-id="${g.id}">Join</button>`}</div></div></a>`
   const list = S.groups.filter(filt[tab] || filt.all)
   main.innerHTML = `<div class="page-h"><div><h1>Groups</h1><p>Find your class, your team and the things you are into.</p></div>${isStaff() || setting('learner_create_groups') ? `<button class="btn btn-primary" data-a="newGroup">${icon('plus')} Create group</button>` : ''}</div>
-    <div class="chips" style="margin:16px 0">${[['all', 'All groups'], ['mine', 'Your groups'], ['class', 'Classes'], ['team', 'Teams']].map(([k, l]) => `<a class="chip ${tab === k ? 'active' : ''}" href="/groups?tab=${k}">${l}</a>`).join('')}</div>
-    <div class="grid">${list.map(card).join('') || '<div class="muted">No groups here.</div>'}</div>`
+    <div class="chips" style="margin:16px 0">${[['mine', 'Your groups'], ['all', 'All groups'], ['class', 'Classes'], ['team', 'Teams']].map(([k, l]) => `<a class="chip ${tab === k ? 'active' : ''}" href="/groups?tab=${k}">${l}</a>`).join('')}</div>
+    <div class="grid">${list.map(card).join('') || emptyState('groups', tab === 'mine' ? 'You have not joined any groups yet' : 'No groups here', `<a class="btn btn-primary" href="/groups?tab=all">Browse all groups</a>`)}</div>`
 }
+document.addEventListener('change', async (e) => {
+  const inp = e.target.closest && e.target.closest('input[data-cover]'); if (!inp || !inp.files[0]) return
+  const f = inp.files[0]; if (f.size > 8e6) return toast('Pick an image under 8 MB')
+  toast('Uploading cover…')
+  await safe(async () => { const url = await api.upload(f); await api.updateGroup(inp.dataset.cover, { cover_url: url }); await loadGroups() }, 'Cover photo updated')
+  route()
+})
 async function pageGroup(main) {
   const g = await api.group(S.route.id)
   if (!g) { main.innerHTML = `<div class="card empty">${icon('lock')}<h3>Group not available</h3><p>It may be private, or it no longer exists.</p></div>`; return }
@@ -516,9 +539,9 @@ async function pageGroup(main) {
   const joinBtn = g.my_status === 'active' ? `<button class="btn btn-ghost" data-a="groupMenu" data-id="${g.id}">${icon('check')} Joined</button>`
     : g.my_status === 'pending' ? `<button class="btn btn-ghost" disabled>Request sent</button>`
     : `<button class="btn btn-primary" data-a="join" data-id="${g.id}">${icon('plus')} ${g.privacy === 'open' ? 'Join group' : 'Ask to join'}</button>`
-  main.innerHTML = `<div class="card hero"><div class="cover" style="background:${esc(g.colour || '#072b31')}">${g.cover_url ? `<img src="${esc(g.cover_url)}" alt="">` : '<div class="pattern"></div>'}</div>
-    <div class="bar group"><span class="gtile lg" style="background:${esc(g.colour || '#072b31')}">${esc(initials(g.name))}</span>
-      <div class="who"><h1>${esc(g.name)}</h1><div class="sub">${g.privacy === 'open' ? icon('globe') + 'Open group' : icon('lock') + (g.privacy === 'closed' ? 'Closed group' : 'Secret group')} · ${g.member_count} members${g.audience === 'staff' ? ' · Staff only' : ''}${g.posting === 'admins' ? ' · Admins post' : ''}</div></div>
+  main.innerHTML = `<div class="card hero ghero"><div class="cover" style="background:${esc(g.colour || '#072b31')}">${g.cover_url ? `<img src="${esc(g.cover_url)}" alt="">` : `<div class="pattern"></div><span class="g-ico big">${icon(GROUP_ICON(g))}</span>`}${amAdmin ? `<label class="btn btn-sm edit" style="background:rgba(255,255,255,.92)">${icon('image')} ${g.cover_url ? 'Change cover' : 'Add a cover photo'}<input type="file" accept="image/*" hidden data-cover="${g.id}"></label>` : ''}</div>
+    <div class="bar group">${gtile(g, true)}
+      <div class="who"><h1>${esc(g.name)}</h1><div class="sub">${g.privacy === 'open' ? icon('globe') + 'Open group' : icon('lock') + (g.privacy === 'closed' ? 'Closed group' : 'Secret group')} ${memberText(g.member_count) ? ' · ' + memberText(g.member_count) : ''}${g.audience === 'staff' ? ' · Staff only' : ''}${g.posting === 'admins' ? ' · Admins post' : ''}</div></div>
       <div class="btns">${joinBtn}${amAdmin ? `<button class="btn btn-outline" data-a="editGroup" data-id="${g.id}">${icon('settings')} Manage</button>` : ''}</div></div>
     <nav class="tabs">${[['discussion', 'Discussion'], ['members', 'Members'], ['about', 'About']].map(([k, l]) => `<a href="${gh(g)}/${k}" class="${tab === k ? 'active' : ''}">${l}</a>`).join('')}</nav></div>
     <div id="gbody"></div>`
@@ -540,37 +563,61 @@ async function pageGroup(main) {
   body.innerHTML = `<div class="two-col"><div class="card card-pad"><h3 style="margin:0 0 8px;font-size:15px">About</h3><p class="muted" style="margin:0;white-space:pre-wrap">${esc(g.description || '')}</p></div>
     <div class="feed" style="margin:0;max-width:none">${composerHTML(g.id)}<div id="feed" style="display:flex;flex-direction:column;gap:16px"></div></div></div>`
   if (!canRead) { $('#feed').innerHTML = `<div class="card empty">${icon('lock')}<h3>This group is private</h3><p>Join to see what members are posting.</p></div>`; return }
-  await renderFeed($('#feed'), { groupId: g.id }, { empty: `<div class="card empty">${icon('comment')}<h3>No posts yet</h3><p>Start the conversation.</p></div>` })
+  const canPost = isAdmin() || (g.my_status === 'active' && (g.posting === 'members' || g.my_role === 'admin'))
+  await renderFeed($('#feed'), { groupId: g.id }, { empty: `<div class="card empty starters">${icon('comment')}<h3>Be the first to post in ${esc(g.name)}</h3>${canPost ? `<div class="starter-row">
+    <button class="btn btn-outline" data-a="compose" data-group="${g.id}">${icon('wave')} Say hello</button>
+    <button class="btn btn-outline" data-a="compose" data-type="question" data-group="${g.id}">${icon('question')} Ask ${g.kind === 'class' ? 'your trainer' : 'the group'} a question</button>
+    <button class="btn btn-outline" data-a="compose" data-type="photo" data-group="${g.id}">${icon('image')} Share a photo</button></div>` : '<p>Join the group to start posting.</p>'}</div>` })
 }
 async function pagePeople(main) {
-  const role = S.route.q.get('role') || ''
-  const q = S.route.q.get('q') || ''
+  const role = S.route.q.get('role') || '', q = S.route.q.get('q') || '', campus = S.route.q.get('campus') || '', course = S.route.q.get('course') || ''
+  const qs = (o) => '/people?' + new URLSearchParams({ role, q, campus, course, ...o }).toString()
   main.innerHTML = `<div class="page-h"><div><h1>People</h1><p>Staff and learners across CHT.</p></div></div>
-    <div style="display:flex;gap:12px;margin:16px 0;flex-wrap:wrap;align-items:center"><div class="chips">${[['', 'Everyone'], ['staff', 'Staff'], ['learner', 'Learners']].map(([k, l]) => `<a class="chip ${role === k ? 'active' : ''}" href="/people?role=${k}">${l}</a>`).join('')}</div>
-    <form id="pq" class="search" style="max-width:300px">${icon('search')}<input value="${esc(q)}" placeholder="Search by name, role or course"></form></div><div class="grid" id="pgrid"><div class="muted">Loading…</div></div>`
-  $('#pq').onsubmit = (e) => { e.preventDefault(); go(`/people?role=${role}&q=${encodeURIComponent(e.target.querySelector('input').value)}`) }
-  const ppl = await api.people({ q, role })
-  $('#pgrid').innerHTML = ppl.map(p => `<div class="card p-card"><a href="/people/${p.id}">${avatar(p, 64)}</a><a class="n" href="/people/${p.id}">${esc(p.full_name)}</a>${roleTag(p)}<div class="r">${esc(subline(p))}</div>
-    <div class="btns">${p.id !== S.me.id ? `<button class="btn btn-sm btn-ghost" data-a="message" data-u="${p.id}">${icon('chat')} Message</button><button class="btn btn-sm btn-ghost" data-a="compose" data-type="shoutout" data-to="${p.id}" aria-label="Shout-out">${icon('star')}</button>` : '<span class="pill grey">You</span>'}</div></div>`).join('') || '<div class="muted">No one found.</div>'
+    <div class="people-bar"><form id="pq" class="search">${icon('search')}<input value="${esc(q)}" placeholder="Search by name, role or course"></form>
+    <div class="chips">${[['', 'Everyone'], ['staff', 'Staff'], ['learner', 'Learners']].map(([k, l]) => `<a class="chip ${role === k ? 'active' : ''}" href="${qs({ role: k })}">${l}</a>`).join('')}</div>
+    <select class="select sm" id="pCampus" aria-label="Campus"><option value="">All campuses</option>${['Melbourne', 'Sydney', 'Online'].map(c => `<option ${campus === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
+    <select class="select sm" id="pCourse" aria-label="Course"><option value="">All courses and teams</option></select></div>
+    <div class="grid" id="pgrid"><div class="muted">Loading…</div></div>`
+  $('#pq').onsubmit = (e) => { e.preventDefault(); go(qs({ q: e.target.querySelector('input').value })) }
+  $('#pCampus').onchange = (e) => go(qs({ campus: e.target.value }))
+  let ppl = await api.people({ q, role })
+  const courses = [...new Set(ppl.map(p => p.role === 'learner' ? p.course : p.department).filter(Boolean))].sort()
+  $('#pCourse').innerHTML += courses.map(c => `<option ${course === c ? 'selected' : ''}>${esc(c)}</option>`).join('')
+  $('#pCourse').onchange = (e) => go(qs({ course: e.target.value }))
+  if (campus) ppl = ppl.filter(p => p.campus === campus)
+  if (course) ppl = ppl.filter(p => p.course === course || p.department === course)
+  $('#pgrid').innerHTML = ppl.map(p => `<div class="card p-card"><a href="/people/${p.id}">${avatar(p, 64)}</a><a class="n" href="/people/${p.id}">${esc(p.full_name)}</a>${roleTag(p)}<div class="r">${esc(subline(p))}${p.campus ? ` · ${esc(p.campus)}` : ''}</div>
+    <div class="btns">${p.id !== S.me.id ? `<button class="btn btn-sm btn-primary" data-a="message" data-u="${p.id}">${icon('chat')} Message</button><button class="btn btn-sm btn-ghost" data-a="compose" data-type="shoutout" data-to="${p.id}" aria-label="Give a shout-out" title="Give a shout-out">${icon('award')}</button>` : '<span class="pill grey">You</span>'}</div></div>`).join('') || emptyState('people', 'No one matches those filters', `<a class="btn btn-outline" href="/people">Clear filters</a>`)
 }
 async function pageProfile(main) {
   const p = await api.profile(S.route.id)
-  if (!p) { main.innerHTML = `<div class="card empty">${icon('people')}<h3>Profile not found</h3></div>`; return }
+  if (!p) { main.innerHTML = emptyState('people', 'Profile not found', '<a class="btn btn-outline" href="/people">Back to People</a>'); return }
   const me = p.id === S.me.id
   const tab = S.route.tab || 'posts'
-  main.innerHTML = `<div class="card hero"><div class="cover">${p.cover_url ? `<img src="${esc(p.cover_url)}" alt="">` : '<div class="pattern"></div>'}${me ? `<button class="btn btn-sm edit" style="background:rgba(255,255,255,.9)" data-a="editProfile">${icon('image')} Edit cover</button>` : ''}</div>
+  const row = (ic, html) => html ? `<div>${icon(ic)}<span>${html}</span></div>` : ''
+  main.innerHTML = `<div class="card hero profile"><div class="cover">${p.cover_url ? `<img src="${esc(p.cover_url)}" alt="">` : '<div class="pattern"></div>'}${me ? `<button class="btn btn-sm edit" style="background:rgba(255,255,255,.9)" data-a="editProfile">${icon('image')} Edit cover</button>` : ''}</div>
     <div class="bar">${avatar(p, 140)}<div class="who"><h1>${esc(p.full_name)} ${roleTag(p)}</h1><div class="sub">${esc(subline(p))}${p.campus ? ` · ${icon('campus')}${esc(p.campus)}` : ''}</div></div>
-      <div class="btns">${me ? `<button class="btn btn-primary" data-a="editProfile">${icon('edit')} Edit profile</button>` : `<button class="btn btn-primary" data-a="message" data-u="${p.id}">${icon('chat')} Message</button><button class="btn btn-ghost" data-a="compose" data-type="shoutout" data-to="${p.id}">${icon('star')} Shout-out</button>`}</div></div>
+      <div class="btns">${me ? `<button class="btn btn-primary" data-a="editProfile">${icon('edit')} Edit profile</button>` : `<button class="btn btn-primary" data-a="message" data-u="${p.id}">${icon('chat')} Message</button><button class="btn btn-ghost" data-a="compose" data-type="shoutout" data-to="${p.id}">${icon('award')} Shout-out</button>`}</div></div>
     <nav class="tabs">${[['posts', 'Posts'], ['recognition', 'Recognition'], ['about', 'About']].map(([k, l]) => `<a href="/people/${p.id}/${k}" class="${tab === k ? 'active' : ''}">${l}</a>`).join('')}</nav></div>
-    <div class="two-col"><div class="card card-pad"><h3 style="margin:0 0 12px;font-size:15px">Intro</h3>${p.bio ? `<p style="margin:0 0 14px;text-align:center">${esc(p.bio)}</p>` : ''}
-      <div class="about-list">${p.role === 'learner' ? `${p.course ? `<div>${icon('book')}<span>Studying <b>${esc(p.course)}</b></span></div>` : ''}${p.intake ? `<div>${icon('calendar')}<span>Intake ${esc(p.intake)}</span></div>` : ''}`
-        : `${p.job_title ? `<div>${icon('briefcase')}<span>${esc(p.job_title)}${p.department ? ` · ${esc(p.department)}` : ''}</span></div>` : ''}${p.started_on ? `<div>${icon('calendar')}<span>At CHT since ${fmtDate(p.started_on)}</span></div>` : ''}`}
-        ${p.campus ? `<div>${icon('campus')}<span>${esc(p.campus)} campus</span></div>` : ''}${p.role !== 'learner' && p.email ? `<div>${icon('mail')}<a href="mailto:${esc(p.email)}">${esc(p.email)}</a></div>` : ''}
-        ${p.role !== 'learner' && p.phone ? `<div>${icon('chat')}<span>${esc(p.phone)}</span></div>` : ''}</div></div>
+    <div class="two-col"><div style="display:flex;flex-direction:column;gap:16px"><div class="card card-pad"><h3 style="margin:0 0 12px;font-size:15px">Intro</h3>${p.bio ? `<p class="bio">${esc(p.bio)}</p>` : me ? `<button class="btn btn-ghost btn-sm btn-block" style="margin-bottom:12px" data-a="editProfile">Add a short bio</button>` : ''}
+      <div class="about-list">
+        ${p.role === 'learner' ? row('book', p.course ? `Studying <b>${esc(p.course)}</b>` : '') + row('calendar', p.intake ? `Intake ${esc(p.intake)}` : '')
+          : row('briefcase', p.job_title ? `<b>${esc(p.job_title)}</b>${p.department ? ` · ${esc(p.department)}` : ''}` : '') + row('calendar', p.started_on ? `At CHT since ${fmtDate(p.started_on)}` : '')}
+        ${row('campus', p.campus ? `${esc(p.campus)} campus` : '')}
+        <span id="pEmail"></span>
+        ${p.role !== 'learner' && p.phone && (isStaff() || setting('show_staff_emails')) ? row('chat', esc(p.phone)) : ''}
+        ${row('clock', `On CHT Connect since ${fmtDate(p.created_at)}`)}</div></div>
+      <div class="card card-pad" id="pBadges"><h3 style="margin:0 0 10px;font-size:15px">Badges received</h3><div class="muted small">Loading…</div></div></div>
       <div class="feed" style="margin:0;max-width:none"><div id="feed" style="display:flex;flex-direction:column;gap:16px"></div></div></div>`
-  if (tab === 'about') { $('#feed').innerHTML = `<div class="card card-pad"><div class="about-list"><div>${icon('people')}<span>${esc(p.full_name)}, ${esc(p.role === 'learner' ? 'learner' : 'CHT staff')}</span></div><div>${icon('clock')}<span>Joined CHT Connect ${fmtDate(p.created_at)}</span></div></div></div>`; return }
-  if (tab === 'recognition') { await renderFeed($('#feed'), { userId: p.id, type: 'shoutout' }, { empty: `<div class="card empty">${icon('award')}<h3>No shout-outs yet</h3>${me ? '' : `<button class="btn btn-primary" style="margin-top:10px" data-a="compose" data-type="shoutout" data-to="${p.id}">Be the first</button>`}</div>` }); return }
-  await renderFeed($('#feed'), { userId: p.id }, { empty: `<div class="card empty">${icon('comment')}<h3>No posts yet</h3></div>` })
+  api.email(p.id).then(em => { const e = $('#pEmail'); if (e && em) e.outerHTML = row('mail', `<a href="mailto:${esc(em)}">${esc(em)}</a>`) }).catch(() => { })
+  api.feed({ userId: p.id, type: 'shoutout', limit: 50 }).then(list => {
+    const got = list.filter(x => x.shoutout_to === p.id); const c = {}; got.forEach(x => c[x.badge] = (c[x.badge] || 0) + 1)
+    const el = $('#pBadges'); if (!el) return
+    el.innerHTML = `<h3 style="margin:0 0 10px;font-size:15px">Badges received</h3>` + (got.length ? `<div class="badge-list">${BADGES.filter(b => c[b.k]).map(b => `<span class="badge-chip">${icon(b.i)}<b>${b.l}</b>${c[b.k] > 1 ? `<span>×${c[b.k]}</span>` : ''}</span>`).join('')}</div>` : `<p class="small muted" style="margin:0">No badges yet.</p>${me ? '' : `<button class="btn btn-outline btn-sm" style="margin-top:10px" data-a="compose" data-type="shoutout" data-to="${p.id}">${icon('award')} Give ${esc(firstName(p))} a shout-out</button>`}`)
+  }).catch(() => { })
+  if (tab === 'about') { $('#feed').innerHTML = `<div class="card card-pad"><div class="about-list">${row('people', `${esc(p.full_name)}, ${p.role === 'learner' ? 'learner' : 'CHT staff'}`)}${row('clock', `Joined CHT Connect ${fmtDate(p.created_at)}`)}</div></div>`; return }
+  if (tab === 'recognition') { await renderFeed($('#feed'), { userId: p.id, type: 'shoutout' }, { empty: emptyState('award', 'No shout-outs yet', me ? '' : `<button class="btn btn-primary" data-a="compose" data-type="shoutout" data-to="${p.id}">Be the first</button>`) }); return }
+  await renderFeed($('#feed'), { userId: p.id }, { empty: emptyState('comment', me ? 'You have not posted yet' : 'No posts yet', me ? `<button class="btn btn-primary" data-a="compose">Write your first post</button>` : '') })
 }
 async function pageNotifications(main) {
   const list = await api.notifications()
@@ -592,7 +639,7 @@ async function pageSearch(main) {
   const r = await api.search(q)
   main.innerHTML = `<div class="feed"><div class="page-h"><div><h1>Results for “${esc(q)}”</h1></div></div>
     ${r.people.length ? `<div class="card"><div class="card-h"><h3>People</h3></div><div class="card-b w-list">${r.people.slice(0, 8).map(p => `<a class="w-item" href="/people/${p.id}">${avatar(p, 40)}<span class="t"><b>${esc(p.full_name)}</b><span>${esc(subline(p))}</span></span></a>`).join('')}</div></div>` : ''}
-    ${r.groups.length ? `<div class="card"><div class="card-h"><h3>Groups</h3></div><div class="card-b w-list">${r.groups.map(g => `<a class="w-item" href="${gh(g)}"><span class="gtile" style="background:${esc(g.colour)}">${esc(initials(g.name))}</span><span class="t"><b>${esc(g.name)}</b><span>${esc(g.description || '')}</span></span></a>`).join('')}</div></div>` : ''}
+    ${r.groups.length ? `<div class="card"><div class="card-h"><h3>Groups</h3></div><div class="card-b w-list">${r.groups.map(g => `<a class="w-item" href="${gh(g)}">${gtile(g)}<span class="t"><b>${esc(g.name)}</b><span>${esc(g.description || '')}</span></span></a>`).join('')}</div></div>` : ''}
     ${r.posts.length ? r.posts.map(postHTML).join('') : ''}
     ${!r.people.length && !r.groups.length && !r.posts.length ? `<div class="card empty">${icon('search')}<h3>No results</h3><p>Try a different word.</p></div>` : ''}</div>`
 }
@@ -603,9 +650,15 @@ async function pageChats(main) {
   const chats = await api.chats()
   const other = (c) => c.is_group ? { full_name: c.name || 'Group chat', id: c.id } : (c.members || []).find(m => m.id !== S.me.id) || { full_name: 'Just you' }
   main.innerHTML = `<div class="card chat-wrap ${S.chatId ? 'has-chat' : ''}"><div class="chat-list"><div class="hd"><h2>Chats</h2><button class="icon-btn" data-a="newChat" aria-label="New message">${icon('edit')}</button></div>
-    <div class="items">${chats.map(c => { const o = other(c); return `<a class="chat-item ${c.id === S.chatId ? 'active' : ''} ${c.unread ? 'unread' : ''}" href="/chats/${c.id}">${avatar(o, 48)}<span class="t"><b>${esc(o.full_name)}</b><span>${c.last_sender === S.me.id ? 'You: ' : ''}${linkify(plain(c.last_body || 'Say hello 👋'))}</span></span>${c.unread ? `<span class="dot">${c.unread}</span>` : `<span class="small faint">${c.last_message_at ? ago(c.last_message_at) : ''}</span>`}</a>` }).join('') || '<div class="empty small">No conversations yet.<br><button class="btn btn-primary btn-sm" style="margin-top:10px" data-a="newChat">Start one</button></div>'}</div></div>
-    <div class="chat-pane" id="pane">${S.chatId ? '' : `<div class="empty" style="margin:auto">${icon('chat')}<h3>Your messages</h3><p>Pick a conversation or start a new one.</p></div>`}</div></div>`
-  if (!S.chatId) return
+    <div class="items">${chats.map(c => { const o = other(c); return `<a class="chat-item ${c.id === S.chatId ? 'active' : ''} ${c.unread ? 'unread' : ''}" href="/chats/${c.id}">${avatar(o, 48)}<span class="t"><b>${esc(o.full_name)}</b><span>${c.last_sender === S.me.id ? 'You: ' : ''}${linkify(plain(c.last_body || 'Say hello 👋'))}</span></span>${c.unread ? `<span class="dot">${c.unread}</span>` : `<span class="small faint">${c.last_message_at ? ago(c.last_message_at) : ''}</span>`}</a>` }).join('') || '<div class="small muted" style="padding:16px">No conversations yet.</div>'}</div></div>
+    <div class="chat-pane" id="pane">${S.chatId ? '' : `<div class="chat-start"><span class="es-ic">${icon('chat')}</span><h3>${chats.length ? 'Pick a conversation' : 'Start a conversation'}</h3><p>Message a trainer, a classmate or a colleague, or start a group chat for your class.</p><button class="btn btn-primary btn-lg" data-a="newChat">${icon('edit')} New message</button><div class="suggest" id="chatSuggest"></div></div>`}</div></div>`
+  if (!S.chatId) {
+    const talked = new Set(chats.flatMap(c => (c.members || []).map(m => m.id)))
+    api.people({ role: isStaff() ? '' : 'staff' }).then(ppl => { const el = $('#chatSuggest'); if (!el) return
+      const list = ppl.filter(p => p.id !== S.me.id && !talked.has(p.id)).slice(0, 6)
+      if (list.length) el.innerHTML = `<div class="small muted" style="margin:22px 0 10px;font-weight:600">Suggested</div><div class="sg-grid">${list.map(p => `<button class="sg" data-a="message" data-u="${p.id}">${avatar(p, 44)}<b>${esc(p.full_name)}</b><span>${esc(subline(p))}</span></button>`).join('')}</div>` }).catch(() => { })
+    return
+  }
   const c = chats.find(x => x.id === S.chatId); if (!c) { $('#pane').innerHTML = '<div class="empty">Conversation not found.</div>'; return }
   const o = other(c)
   $('#pane').innerHTML = `<div class="hd"><a href="/chats" class="icon-btn back-btn" aria-label="Back">${icon('chevronL')}</a><a href="/people/${o.id}">${avatar(o, 40)}</a><div style="flex:1"><a href="/people/${o.id}" style="font-weight:700">${esc(o.full_name)}</a><div class="small muted">${esc(subline(o))}</div></div></div>
@@ -635,10 +688,11 @@ async function pageAdmin(main) {
     <div class="chips" style="margin:16px 0">${[['overview', 'Overview'], ['people', 'People'], ['reports', 'Reports'], ['settings', 'Settings']].map(([k, l]) => `<a class="chip ${tab === k ? 'active' : ''}" href="/admin/${k}">${l}</a>`).join('')}</div><div id="ab"></div>`
   const ab = $('#ab')
   if (tab === 'overview') {
-    const [s, users] = await Promise.all([api.stats(), api.allUsers()])
+    const [s, users, tr] = await Promise.all([api.stats(), api.allUsers(), api.trends().catch(() => ({}))])
     const pend = users.filter(u => u.status === 'pending')
-    ab.innerHTML = `<div class="stats">${[['members', 'Active members', 1], ['staff', 'Staff'], ['learners', 'Learners'], ['pending', 'Awaiting approval'], ['active_7d', 'Active this week'], ['posts_7d', 'Posts this week'], ['comments_7d', 'Comments this week'], ['shoutouts_30d', 'Shout-outs (30 days)'], ['open_reports', 'Open reports']].map(([k, l, d]) => `<div class="card stat ${d ? 'dark' : ''}"><div class="v">${s[k] ?? 0}</div><div class="l">${l}</div></div>`).join('')}</div>
-      <div class="card"><div class="card-h"><h3>Waiting for approval (${pend.length})</h3>${pend.length > 1 ? `<button class="btn btn-sm btn-primary" data-a="approveAll">Approve all</button>` : ''}</div><div class="card-b">${pend.length ? userTable(pend) : '<p class="muted">No one is waiting.</p>'}</div></div>`
+    const tiles = [['members', 'Members', s.members, 'users', '/admin/people'], ['pending', 'Awaiting approval', s.pending, 'clock', '#approvals'], ['posts', 'Posts this week', s.posts_7d, 'comment', '/'], ['reports', 'Open reports', s.open_reports, 'flag', '/admin/reports']]
+    ab.innerHTML = `<div class="kpis">${tiles.map(([k, l, v, ic, href]) => `<a class="card kpi ${k === 'pending' && v ? 'warn' : ''} ${k === 'reports' && v ? 'bad' : ''}" href="${href}"><div class="kh">${icon(ic)}<span>${l}</span></div><div class="v">${v ?? 0}</div>${sparkline(tr[k] || [])}<div class="kl">Last 14 days</div></a>`).join('')}</div>
+      <div class="card" id="approvals"><div class="card-h"><h3>Waiting for approval${pend.length ? ` · ${pend.length}` : ''}</h3>${pend.length > 1 ? `<button class="btn btn-sm btn-primary" data-a="approveAll">Approve all</button>` : ''}</div><div class="card-b">${pend.length ? `<div class="appr">${pend.map(u => `<div class="appr-row">${avatar(u, 44)}<div class="t"><b>${esc(u.full_name)}</b><span>${esc(u.email || '')}${u.course || u.job_title ? ` · ${esc(u.course || u.job_title)}` : ''} · asked ${ago(u.created_at)}</span></div><span class="role-tag ${u.role === 'learner' ? '' : 'staff'}">${u.role === 'learner' ? 'Learner' : 'Staff'}</span><button class="btn btn-primary btn-sm" data-a="userStatus" data-u="${u.id}" data-s="active">${icon('check')} Approve</button><button class="btn btn-ghost btn-sm" data-a="userStatus" data-u="${u.id}" data-s="suspended">Decline</button></div>`).join('')}</div>` : `<div class="es-inline">${icon('check')}<span>No one is waiting. New sign-ups that need approval show up here.</span></div>`}</div></div>`
   }
   if (tab === 'people') {
     const users = await api.allUsers()
@@ -660,6 +714,7 @@ async function pageAdmin(main) {
       ${tg('learner_home_posts', 'Learners can post to the Home feed', 'Off means learners can only post inside groups.')}
       ${tg('learner_dm', 'Learners can message other learners', 'Learners can always message staff. Leave off if you have learners under 18.')}
       ${tg('learner_create_groups', 'Learners can create groups', 'Off means only staff can create groups.')}
+      ${tg('show_staff_emails', 'Show staff email addresses and phone numbers to learners', 'Off means only staff and admins see contact details. Learner emails are never shown to other learners.')}
       <div class="toggle-row"><div><b>Default look for everyone</b><span>People can still pick their own under Appearance.</span></div><button class="btn btn-outline btn-sm" data-a="appearance">${icon('settings')} ${(THEMES.find(x => x.k === (S.settings.theme || 'teal')) || THEMES[0]).n}</button></div>
       <div class="field" style="margin-top:18px"><label>Community guidelines</label><textarea class="textarea" id="guide" rows="5">${esc(S.settings.community_guidelines || '')}</textarea></div>
       <button class="btn btn-primary" data-a="saveGuide">Save guidelines</button></div>`
@@ -744,7 +799,7 @@ function openComposer({ type = 'update', groupId = '', to = '' } = {}) {
       pick(); tags()
     } else if (t === 'shoutout') {
       panel.innerHTML = card(`<div class="fld"><label>Who are you recognising?</label><div id="pp"></div></div>
-        <div class="cp-badges">${BADGES.map(b => `<button type="button" data-b="${b.k}" class="${st.badge === b.k ? 'on' : ''}">${fluent(b.e, 'emj')}${b.l}</button>`).join('')}</div>`)
+        <div class="cp-badges">${BADGES.map(b => `<button type="button" data-b="${b.k}" class="${st.badge === b.k ? 'on' : ''}">${icon(b.i)}${b.l}</button>`).join('')}</div>`)
       personPicker($('#pp', o), st.shoutTo, (p) => { st.shoutTo = p; sync() })
       $$('[data-b]', o).forEach(b => b.onclick = () => { st.badge = b.dataset.b; $$('[data-b]', o).forEach(x => x.classList.toggle('on', x === b)) })
     } else if (t === 'event') {
@@ -1007,7 +1062,7 @@ const A = {
   tour: () => openTour(),
   async obOpen() { S.obOpen = true; const o = $('#onb'); if (o) o.innerHTML = await getStartedCard() },
   appearance: () => openAppearance(),
-  obShow(el) { $$('.ob-step.done').forEach(x => x.classList.toggle('hidden')); el.lastChild.textContent = el.lastChild.textContent.endsWith('show') ? el.lastChild.textContent.replace('show', 'hide') : el.lastChild.textContent.replace('hide', 'show') },
+  obShow(el) { $$('.ob-step.done').forEach(x => x.classList.toggle('hidden')); el.lastChild.textContent = el.lastChild.textContent.includes('Show') ? el.lastChild.textContent.replace('Show', 'Hide') : el.lastChild.textContent.replace('Hide', 'Show') },
   meMenu(el) {
     const m = menuAt(el, `<a class="me" href="/people/${S.me.id}">${avatar(S.me, 48)}<span><b>${esc(S.me.full_name)}</b><span class="small muted">See your profile</span></span></a><div class="sep"></div>
       <button data-m="edit">${icon('edit')}Edit profile</button><a href="/saved">${icon('bookmark')}Saved</a>${isAdmin() ? `<a href="/admin">${icon('shield')}Admin centre</a>` : ''}
@@ -1300,12 +1355,12 @@ async function getStartedCard() {
   if (done === steps.length) { api.updateProfile({ onboarded_at: new Date().toISOString() }).catch(() => {}); return '' }
   const pc = Math.round(done / steps.length * 100)
   const next = steps.find(x => !x.done)
-  if (!S.obOpen) return `<div class="card ob-mini"><div class="ob-ring sm" style="--p:${pc}"><span>${done}/${steps.length}</span></div><div class="t"><b>Finish setting up</b><span>Next: ${next.t}</span></div>${next.href ? `<a class="btn btn-sm btn-outline" href="${next.href}">${next.b}</a>` : `<button class="btn btn-sm btn-outline" data-a="${next.a}" ${next.type ? `data-type="${next.type}"` : ''}>${next.b}</button>`}<button class="btn btn-sm btn-ghost" data-a="obOpen">All steps</button><button class="icon-btn" data-a="hideOnboard" aria-label="Hide">${icon('x')}</button></div>`
+  if (!S.obOpen && done >= 2) return `<div class="card ob-mini"><div class="ob-ring sm" style="--p:${pc}"><span>${done}/${steps.length}</span></div><div class="t"><b>${done} of ${steps.length} done, keep going</b><span>Next: ${next.t}</span></div>${next.href ? `<a class="btn btn-sm btn-outline" href="${next.href}">${next.b}</a>` : `<button class="btn btn-sm btn-outline" data-a="${next.a}" ${next.type ? `data-type="${next.type}"` : ''}>${next.b}</button>`}<button class="btn btn-sm btn-ghost" data-a="obOpen">All steps</button><button class="icon-btn" data-a="hideOnboard" aria-label="Hide">${icon('x')}</button></div>`
   return `<div class="card onboard"><div class="ob-h"><div class="ob-ring" style="--p:${pc}"><span>${done}/${steps.length}</span></div><div style="flex:1"><h3>Get started with CHT Connect</h3><p>${done ? 'Nice work. A few more steps and you are all set.' : 'Seven quick steps to set yourself up.'}</p></div>
     <button class="icon-btn" data-a="hideOnboard" aria-label="Hide" title="Hide">${icon('x')}</button></div>
     <div class="ob-list">${[...steps.filter(s => !s.done), ...steps.filter(s => s.done)].map((s, i) => `<div class="ob-step ${s.done ? 'done hidden' : ''}"><span class="ob-e">${icon(s.e)}</span><span class="t"><b>${s.t}</b><span>${s.d}</span></span>
       ${s.done ? `<span class="ob-tick">${icon('check')}</span>` : s.href ? `<a class="btn btn-sm btn-outline" href="${s.href}">${s.b}</a>` : `<button class="btn btn-sm btn-outline" data-a="${s.a}" ${s.type ? `data-type="${s.type}"` : ''}>${s.b}</button>`}</div>`).join('')}</div>
-    <div class="ob-f">${done ? `<button data-a="obShow" style="color:var(--teal-3);font-weight:600;margin-right:16px">${icon('check', 'style="width:14px;height:14px;vertical-align:-2px"')} ${done} done, show</button>` : ''}<a href="/guides">${icon('book', 'style="width:15px;height:15px;vertical-align:-3px"')} Read the CHT Connect guide</a></div></div>`
+    <div class="ob-f">${done ? `<button data-a="obShow" style="color:var(--teal-3);font-weight:600;margin-right:16px">${icon('check', 'style="width:14px;height:14px;vertical-align:-2px"')} Show ${done} completed</button>` : ''}<a href="/guides">${icon('book', 'style="width:15px;height:15px;vertical-align:-3px"')} Read the CHT Connect guide</a></div></div>`
 }
 // Tour illustrations: CHT line art on deep teal (white strokes, small mint accents)
 const L = 'stroke="#f0fffe" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"'
@@ -1360,7 +1415,7 @@ function openTour() {
     <div class="tour-f"><button class="btn btn-ghost" id="tSkip">Skip</button><span style="flex:1"></span><button class="btn btn-ghost" id="tBack">Back</button><button class="btn btn-primary" id="tNext">Next</button></div></div></div>`, 'tour-modal')
   const draw = () => {
     const s = TOUR[i]
-    $('.tour-art', o).innerHTML = TOUR_ART[i] + (i === 3 ? `<div class="tour-rx">${REACTIONS.slice(0, 6).map((r, j) => `<span style="animation-delay:${200 + j * 70}ms">${fluent(r.e, 'emj')}</span>`).join('')}</div>` : '')
+    $('.tour-art', o).innerHTML = TOUR_ART[i] + (i === 3 ? `<div class="tour-rx">${REACTIONS.slice(0, 6).map((r, j) => `<span style="animation-delay:${200 + j * 70}ms">${fluent(r.e, 'emj', r.l)}</span>`).join('')}</div>` : '')
     $('h2', o).textContent = s.t; $('p', o).textContent = s.d
     $('.tour-dots', o).innerHTML = TOUR.map((_, j) => `<i class="${j === i ? 'on' : ''}"></i>`).join('')
     $('#tBack', o).style.visibility = i ? 'visible' : 'hidden'; $('#tNext', o).textContent = i === TOUR.length - 1 ? 'Get started' : 'Next'
